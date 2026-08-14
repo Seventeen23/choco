@@ -1,0 +1,36 @@
+import re
+from datetime import datetime, timedelta, timezone as dt_timezone, tzinfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from core.config import DEFAULT_TIMEZONE
+
+
+def tz_from_string(name: str) -> tzinfo | None:
+    name = name.strip()
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        pass
+    match = re.fullmatch(r"(?:UTC|GMT)?\s*([+-])(\d{1,2})(?::?(\d{2}))?", name, re.IGNORECASE)
+    if match:
+        sign = 1 if match.group(1) == "+" else -1
+        hours = int(match.group(2))
+        minutes = int(match.group(3) or 0)
+        return dt_timezone(sign * timedelta(hours=hours, minutes=minutes))
+    return None
+
+
+def user_tz(user: dict) -> tzinfo:
+    tz = tz_from_string(user.get("timezone") or DEFAULT_TIMEZONE)
+    return tz if tz is not None else dt_timezone(timedelta(hours=8))
+
+
+def user_tz_name(user: dict) -> str:
+    return (user.get("timezone") or DEFAULT_TIMEZONE).upper()
+
+
+def parse_utc(dt_str: str) -> datetime:
+    dt = datetime.fromisoformat(dt_str)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=dt_timezone.utc)
+    return dt.astimezone(dt_timezone.utc)
