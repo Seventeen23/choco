@@ -77,6 +77,11 @@ def delete_todo(user_id: int, todo_id: int) -> bool:
     return bool(res.data)
 
 
+def delete_all_todos(user_id: int) -> int:
+    res = supabase.table("todos").delete().eq("user_id", user_id).execute()
+    return len(res.data)
+
+
 # ---------- expenses ----------
 def add_expense(user_id: int, amount: float, category: str, note: str | None) -> dict:
     return (

@@ -145,7 +145,7 @@ SYSTEM_PROMPT = (
     "- Be concise by default.\n"
 )
 
-MAX_TOOL_ROUNDS = 3
+MAX_TOOL_ROUNDS = 5
 HISTORY_LIMIT = 12
 
 
@@ -183,6 +183,7 @@ TOOLS = [
     _fn("delete_todo", "Delete a todo.", {
         "id": {"type": "integer", "description": "The todo id"},
     }, ["id"]),
+    _fn("delete_all_todos", "Delete all of the user's todos.", {}, []),
     _fn("add_reminder", "Set a reminder in the user's local time. Use 'HH:MM' for a daily reminder or 'YYYY-MM-DD HH:MM' for a one-time reminder.", {
         "when": {"type": "string", "description": "HH:MM or YYYY-MM-DD HH:MM in the user's local time"},
         "message": {"type": "string", "description": "What to remind them about"},
@@ -329,6 +330,11 @@ def _delete_todo(user: dict, args: dict) -> str:
     return "Deleted 🗑️" if ok else "Todo not found."
 
 
+def _delete_all_todos(user: dict, args: dict) -> str:
+    count = db.delete_all_todos(user["id"])
+    return f"Deleted {count} todo(s). 🗑️"
+
+
 def _add_reminder(user: dict, args: dict) -> str:
     when = str(args.get("when") or "").strip()
     message = str(args.get("message") or "").strip()
@@ -369,6 +375,7 @@ TOOL_HANDLERS = {
     "add_todo": _add_todo,
     "complete_todo": _complete_todo,
     "delete_todo": _delete_todo,
+    "delete_all_todos": _delete_all_todos,
     "add_reminder": _add_reminder,
     "delete_reminder": _delete_reminder,
     "add_expense": _add_expense,

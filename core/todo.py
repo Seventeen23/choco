@@ -10,7 +10,7 @@ async def todo_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = await current_user(update)
     args = context.args
     if not args:
-        await update.message.reply_text("Usage: /todo add|list|done|del ...")
+        await update.message.reply_text("Usage: /todo add|list|done|del|clear ...")
         return
 
     action = args[0].lower()
@@ -45,5 +45,9 @@ async def todo_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ok = db.delete_todo(user["id"], int(args[1]))
         await update.message.reply_text("Deleted 🗑️" if ok else "Couldn't find that task.")
 
+    elif action == "clear":
+        count = db.delete_all_todos(user["id"])
+        await update.message.reply_text(f"Deleted {count} todo(s). 🗑️")
+
     else:
-        await update.message.reply_text("Usage: /todo add|list|done|del ...")
+        await update.message.reply_text("Usage: /todo add|list|done|del|clear ...")
