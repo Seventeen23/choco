@@ -15,8 +15,8 @@ from core.config import (
     # SAMBANOVA_API_KEY,
 )
 from core.morning import _day_summary
-from core.reminders import parse_reminder_when
-from core.timezone import parse_utc, user_tz
+from core.reminders import parse_reminder_when, parse_time, recurring_label, reminder_set_text
+from core.timezone import parse_utc, user_tz, user_tz_name
 
 MODELS_URL = "https://openrouter.ai/api/v1/models"
 
@@ -139,6 +139,17 @@ SYSTEM_PROMPT = (
     "- If you are about to finish with a plain-text reply that claims a change, but you have not "
     "called the matching function yet, call it first instead.\n\n"
 
+    "MULTI-REQUEST TURNS:\n"
+    "- A single message can contain several requests (e.g. 'remind me every friday about this, "
+    "and add two todos'). Handle every request in the same turn by calling the relevant functions "
+    "and confirming each one briefly in your reply.\n"
+    "- Batch several function calls into a single assistant turn whenever you need multiple "
+    "operations (e.g. several add_todo or add_expense calls).\n"
+    "- For weekly/monthly/every-N reminders, give the time too (e.g. 'every friday 20:00').\n\n"
+
+    "DATA LIMITS:\n"
+    "- Expenses: you can undo only the most recent expense, and edit only the latest 3 expenses.\n\n"
+
     "IMPORTANT:\n"
     "- Never claim to have completed an action unless a function actually did it.\n"
     "- Don't make up information about the user. Use your functions to look things up.\n"
@@ -146,10 +157,16 @@ SYSTEM_PROMPT = (
 )
 
 MAX_TOOL_ROUNDS = 5
-HISTORY_LIMIT = 12
+HISTORY_LIMIT = 20
 
 
 def _fn(name: str, description: str, props: dict, required: list[str]) -> dict:
+    properties = {}
+    for key, value in props.items():
+        prop = {"type": value["type"], "description": value["description"]}
+        if "items" in value:
+            prop["items"] = value["items"]
+        properties[key] = prop
     return {
         "type": "function",
         "function": {
@@ -157,10 +174,7 @@ def _fn(name: str, description: str, props: dict, required: list[str]) -> dict:
             "description": description,
             "parameters": {
                 "type": "object",
-                "properties": {
-                    key: {"type": value["type"], "description": value["description"]}
-                    for key, value in props.items()
-                },
+                "properties": properties,
                 "required": required,
             },
         },
@@ -177,6 +191,17 @@ TOOLS = [
     _fn("add_todo", "Add a new todo for the user.", {
         "title": {"type": "string", "description": "The task text"},
     }, ["title"]),
+    _fn("add_todos", "Add several new todos for the user at once.", {
+        "titles": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "List of task texts",
+        },
+    }, ["titles"]),
+    _fn("update_todo", "Rename a todo.", {
+        "id": {"type": "integer", "description": "The todo id"},
+        "title": {"type": "string", "description": "The new task text"},
+    }, ["id", "title"]),
     _fn("complete_todo", "Mark a todo as done.", {
         "id": {"type": "integer", "description": "The todo id"},
     }, ["id"]),
@@ -184,18 +209,42 @@ TOOLS = [
         "id": {"type": "integer", "description": "The todo id"},
     }, ["id"]),
     _fn("delete_all_todos", "Delete all of the user's todos.", {}, []),
-    _fn("add_reminder", "Set a reminder in the user's local time. Use 'HH:MM' for a daily reminder or 'YYYY-MM-DD HH:MM' for a one-time reminder.", {
-        "when": {"type": "string", "description": "HH:MM or YYYY-MM-DD HH:MM in the user's local time"},
+    _fn("clear_done", "Delete all of the user's completed todos.", {}, []),
+    _fn("add_reminder", "Set a reminder in the user's local time. Recurring formats: 'HH:MM' (daily), "
+        "'every <weekday> [HH:MM]' (weekly, e.g. 'every friday 20:00'), 'every month [HH:MM]' (monthly), "
+        "'every <N> days [HH:MM]' (e.g. 'every 3 days 20:00'). "
+        "For one-time reminders use a date like 'YYYY-MM-DD HH:MM', 'MM-DD HH:MM', "
+        "'8/16 09:30', 'aug 16 09:30' or '16 august 09:30' (year defaults to current). "
+        "If no time is given, defaults to 7:00 AM.", {
+        "when": {"type": "string", "description": "When to remind, e.g. 'HH:MM', '08-16 09:30', 'aug 16 09:30', or 'every friday 20:00'"},
         "message": {"type": "string", "description": "What to remind them about"},
     }, ["when", "message"]),
+    _fn("update_reminder", "Change a reminder's time and/or message.", {
+        "id": {"type": "integer", "description": "The reminder id"},
+        "when": {"type": "string", "description": "New time (same formats as add_reminder)"},
+        "message": {"type": "string", "description": "New reminder text"},
+    }, ["id"]),
+    _fn("query_reminders", "Find the user's reminders matching a local time (e.g. '2pm'), a date (YYYY-MM-DD), and/or a keyword.", {
+        "time": {"type": "string", "description": "Local time like '14:00' or '2pm' (optional)"},
+        "date": {"type": "string", "description": "Date like '2026-08-15' (optional)"},
+        "keyword": {"type": "string", "description": "Word to match in the reminder text (optional)"},
+    }, []),
     _fn("delete_reminder", "Delete a reminder.", {
         "id": {"type": "integer", "description": "The reminder id"},
     }, ["id"]),
+    _fn("delete_all_reminders", "Delete all of the user's reminders.", {}, []),
     _fn("add_expense", "Log an expense.", {
         "amount": {"type": "number", "description": "Positive amount, e.g. 12.5"},
         "category": {"type": "string", "description": "Category like food, transport, fun"},
         "note": {"type": "string", "description": "Optional short note"},
     }, ["amount", "category"]),
+    _fn("undo_expense", "Remove the user's most recent expense. Only the latest expense can be undone.", {}, []),
+    _fn("edit_expense", "Edit one of the user's latest 3 expenses. 'which' is 1 = most recent, 2 = second most recent, 3 = third most recent.", {
+        "which": {"type": "integer", "description": "1, 2, or 3 (only the latest 3 expenses can be edited)"},
+        "amount": {"type": "number", "description": "New amount (optional)"},
+        "category": {"type": "string", "description": "New category (optional)"},
+        "note": {"type": "string", "description": "New note (optional)"},
+    }, ["which"]),
 ]
 
 
@@ -282,7 +331,7 @@ def _fmt_reminders(user: dict) -> str:
     lines = []
     for r in items:
         local = parse_utc(r["remind_at"]).astimezone(tz)
-        suffix = " (daily)" if r["recurring"] else ""
+        suffix = recurring_label(r["recurring"])
         lines.append(f"#{r['id']} {local:%Y-%m-%d %I:%M %p} {r['message']}{suffix}")
     return "\n".join(lines)
 
@@ -320,6 +369,35 @@ def _add_todo(user: dict, args: dict) -> str:
     return f"Added task #{item['id']}: {title}"
 
 
+def _add_todos(user: dict, args: dict) -> str:
+    titles = args.get("titles") or []
+    if not isinstance(titles, list):
+        titles = [titles]
+    titles = [str(t).strip() for t in titles if str(t).strip()]
+    if not titles:
+        return "Error: at least one todo title is required."
+    rows = db.add_todos(user["id"], titles)
+    names = ", ".join(t["title"] for t in rows)
+    return f"Added {len(rows)} task(s): {names}"
+
+
+def _update_todo(user: dict, args: dict) -> str:
+    try:
+        todo_id = int(args["id"])
+    except (KeyError, TypeError, ValueError):
+        return "Error: todo id is required."
+    title = str(args.get("title") or "").strip()
+    if not title:
+        return "Error: a new title is required."
+    ok = db.update_todo(user["id"], todo_id, title)
+    return "Updated ✅" if ok else "Todo not found."
+
+
+def _clear_done(user: dict, args: dict) -> str:
+    count = db.clear_done(user["id"])
+    return f"Deleted {count} completed todo(s). 🗑️"
+
+
 def _complete_todo(user: dict, args: dict) -> str:
     ok = db.complete_todo(user["id"], int(args["id"]))
     return "Marked done ✅" if ok else "Todo not found."
@@ -340,13 +418,124 @@ def _add_reminder(user: dict, args: dict) -> str:
     message = str(args.get("message") or "").strip()
     if not when or not message:
         return "Error: both 'when' and 'message' are required."
+    tz = user_tz(user)
     try:
-        run_utc, recurring = parse_reminder_when(when, message, user_tz(user))
+        run_utc, recurring = parse_reminder_when(when, message, tz)
     except ValueError as exc:
         return f"Error: {exc}"
     db.add_reminder(user["id"], message, run_utc, recurring=recurring)
-    label = "Daily reminder" if recurring else "One-time reminder"
-    return f"Set: {label} for '{message}'"
+    return reminder_set_text(run_utc, recurring, tz, user_tz_name(user), message)
+
+
+def _update_reminder(user: dict, args: dict) -> str:
+    try:
+        reminder_id = int(args["id"])
+    except (KeyError, TypeError, ValueError):
+        return "Error: reminder id is required."
+    if not any(r["id"] == reminder_id for r in db.list_reminders(user["id"])):
+        return "Reminder not found."
+    when = str(args.get("when") or "").strip()
+    message = str(args.get("message") or "").strip()
+    if not when and not message:
+        return "Error: provide a new 'when' and/or 'message'."
+    new_at = recurring = None
+    if when:
+        try:
+            new_at, recurring = parse_reminder_when(when, message, user_tz(user))
+        except ValueError as exc:
+            return f"Error: {exc}"
+    ok = db.update_reminder(
+        user["id"],
+        reminder_id,
+        remind_at=new_at,
+        message=message or None,
+        recurring=recurring,
+    )
+    return "Updated reminder ✅" if ok else "Reminder not found."
+
+
+def _query_reminders(user: dict, args: dict) -> str:
+    items = db.list_reminders(user["id"])
+    time_spec = str(args.get("time") or "").strip()
+    date_spec = str(args.get("date") or "").strip()
+    keyword = str(args.get("keyword") or "").strip().lower()
+    if not (time_spec or date_spec or keyword):
+        return _fmt_reminders(user) or "No upcoming reminders."
+    tz = user_tz(user)
+    matches = []
+    for r in items:
+        local = parse_utc(r["remind_at"]).astimezone(tz)
+        hit = True
+        if time_spec:
+            parsed = parse_time(time_spec)
+            if parsed is None or local.hour != parsed[0] or local.minute != parsed[1]:
+                hit = False
+        if date_spec and hit:
+            if local.date().isoformat() != date_spec:
+                hit = False
+        if keyword and hit:
+            if keyword not in r["message"].lower():
+                hit = False
+        if hit:
+            matches.append(r)
+    if not matches:
+        return "No reminders match that."
+    lines = []
+    for r in matches:
+        local = parse_utc(r["remind_at"]).astimezone(tz)
+        suffix = recurring_label(r["recurring"])
+        lines.append(f"#{r['id']} — {local:%Y-%m-%d %I:%M %p} — {r['message']}{suffix}")
+    return "\n".join(lines)
+
+
+def _delete_all_reminders(user: dict, args: dict) -> str:
+    count = db.delete_all_reminders(user["id"])
+    return f"Deleted {count} reminder(s). 🗑️"
+
+
+def _undo_expense(user: dict, args: dict) -> str:
+    latest = db.latest_expenses(user["id"], 1)
+    if not latest:
+        return "No expenses to undo."
+    row = latest[0]
+    db.delete_expense(user["id"], row["id"])
+    return f"Undone: removed {row['amount']:.2f} under '{row['category']}'"
+
+
+def _edit_expense(user: dict, args: dict) -> str:
+    try:
+        which = int(args["which"])
+    except (KeyError, TypeError, ValueError):
+        return "Error: 'which' is required (1, 2, or 3)."
+    if not 1 <= which <= 3:
+        return "Only the latest 3 expenses can be edited."
+    latest = db.latest_expenses(user["id"], 3)
+    if which > len(latest):
+        return "Not enough expenses: only the latest 3 can be edited."
+    row = latest[which - 1]
+    amount_raw = args.get("amount")
+    amount = None
+    if amount_raw is not None:
+        try:
+            amount = float(amount_raw)
+        except (TypeError, ValueError):
+            return "Error: amount must be a number."
+        if amount <= 0:
+            return "Error: amount must be positive."
+    category = str(args.get("category") or "").strip() or None
+    note_raw = args.get("note")
+    note = None
+    if note_raw is not None:
+        note = str(note_raw).strip() or None
+    if amount is None and category is None and note is None:
+        return "Error: provide an amount, category, and/or note to change."
+    updated = db.update_expense(user["id"], row["id"], amount=amount, category=category, note=note)
+    if not updated:
+        return "Expense not found."
+    return (
+        f"Updated expense: {row['amount']:.2f} '{row['category']}' → "
+        f"{updated['amount']:.2f} '{updated['category']}'"
+    )
 
 
 def _delete_reminder(user: dict, args: dict) -> str:
@@ -373,12 +562,20 @@ TOOL_HANDLERS = {
     "expense_summary": lambda user, args: _expense_summary(user, str((args or {}).get("period") or "today")),
     "day_summary": _day_summary_tool,
     "add_todo": _add_todo,
+    "add_todos": _add_todos,
+    "update_todo": _update_todo,
     "complete_todo": _complete_todo,
     "delete_todo": _delete_todo,
     "delete_all_todos": _delete_all_todos,
+    "clear_done": _clear_done,
     "add_reminder": _add_reminder,
+    "update_reminder": _update_reminder,
+    "query_reminders": _query_reminders,
     "delete_reminder": _delete_reminder,
+    "delete_all_reminders": _delete_all_reminders,
     "add_expense": _add_expense,
+    "undo_expense": _undo_expense,
+    "edit_expense": _edit_expense,
 }
 
 

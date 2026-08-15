@@ -20,12 +20,16 @@ HELP_TEXT = (
     "/todo clear — delete all your tasks\n\n"
     "*Reminders*\n"
     "/remind HH:MM <message> — daily reminder\n"
-    "/remind YYYY-MM-DD HH:MM <message> — one-time reminder\n"
+    "/remind [YYYY-]MM-DD [HH:MM] <message> — one-time reminder (year defaults to current; date also accepts 'aug 16', '8/16')\n"
+    "/remind every friday [HH:MM] <message> — weekly reminder\n"
+    "/remind every month [HH:MM] <message> — monthly reminder\n"
+    "/remind every N days [HH:MM] <message> — every N days\n"
     "/reminders — list upcoming reminders\n"
     "/unremind <id> — cancel a reminder\n\n"
     "*Money*\n"
     "/expense add <amount> <category> [note] — log an expense\n"
-    "/expense today|week|month — spending summary\n\n"
+    "/expense today|week|month — spending summary\n"
+    "/expense undo — remove the latest expense\n\n"
     "Anything else you type goes straight to chat with me."
 )
 

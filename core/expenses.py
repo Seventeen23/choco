@@ -7,7 +7,7 @@ from core import db
 from core.auth import current_user, restrict
 from core.timezone import user_tz
 
-EXPENSE_USAGE = "Usage: /expense add <amount> <category> [note] | /expense today|week|month"
+EXPENSE_USAGE = "Usage: /expense add <amount> <category> [note] | /expense today|week|month | /expense undo"
 
 
 @restrict
@@ -37,6 +37,15 @@ async def expense_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         note = " ".join(args[3:]) or None
         db.add_expense(user["id"], amount, category, note)
         await update.message.reply_text(f"💸 Logged {amount:.2f} under '{category}'")
+
+    elif action == "undo":
+        latest = db.latest_expenses(user["id"], 1)
+        if not latest:
+            await update.message.reply_text("No expenses to undo.")
+            return
+        row = latest[0]
+        db.delete_expense(user["id"], row["id"])
+        await update.message.reply_text(f"Undone: removed {row['amount']:.2f} under '{row['category']}'")
 
     elif action in ("today", "week", "month"):
         now_local = datetime.now(tz)
