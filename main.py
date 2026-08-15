@@ -1,5 +1,7 @@
+import asyncio
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI, Request, Header, HTTPException
 from telegram import Update
 
@@ -8,6 +10,16 @@ from core.bot import build_application, set_commands
 from core.scheduler import start_scheduler
 
 application = build_application()
+
+
+async def keepalive() -> None:
+    while True:
+        try:
+            async with httpx.AsyncClient() as client:
+                await client.get(f"{TELEGRAM_WEBHOOK_URL}/", timeout=10)
+        except Exception:  # noqa: BLE001
+            pass
+        await asyncio.sleep(240)
 
 
 @asynccontextmanager
@@ -24,8 +36,12 @@ async def lifespan(app: FastAPI):
 
     scheduler = start_scheduler(application)
 
+    keepalive_task = asyncio.create_task(keepalive()) if TELEGRAM_WEBHOOK_URL else None
+
     yield
 
+    if keepalive_task is not None:
+        keepalive_task.cancel()
     scheduler.shutdown()
     await application.stop()
     await application.shutdown()
