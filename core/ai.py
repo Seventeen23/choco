@@ -282,7 +282,7 @@ def _fmt_reminders(user: dict) -> str:
     for r in items:
         local = parse_utc(r["remind_at"]).astimezone(tz)
         suffix = " (daily)" if r["recurring"] else ""
-        lines.append(f"#{r['id']} {local:%Y-%m-%d %H:%M} {r['message']}{suffix}")
+        lines.append(f"#{r['id']} {local:%Y-%m-%d %I:%M %p} {r['message']}{suffix}")
     return "\n".join(lines)
 
 
@@ -364,7 +364,7 @@ def _add_expense(user: dict, args: dict) -> str:
 TOOL_HANDLERS = {
     "list_todos": lambda user, args: _fmt_todos(user),
     "list_reminders": lambda user, args: _fmt_reminders(user),
-    "expense_summary": _expense_summary,
+    "expense_summary": lambda user, args: _expense_summary(user, str((args or {}).get("period") or "today")),
     "day_summary": _day_summary_tool,
     "add_todo": _add_todo,
     "complete_todo": _complete_todo,

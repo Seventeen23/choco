@@ -6,11 +6,13 @@ create table if not exists users (
     name text,
     timezone text default 'UTC+8',
     last_morning date,
+    city text,
     created_at timestamptz default now()
 );
 
--- For databases created before the last_morning column existed:
+-- For databases created before the last_morning/city columns existed:
 alter table users add column if not exists last_morning date;
+alter table users add column if not exists city text;
 
 create table if not exists todos (
     id bigserial primary key,

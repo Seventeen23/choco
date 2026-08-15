@@ -1,11 +1,12 @@
 import random
 from datetime import datetime
+from urllib.parse import quote
 
 import httpx
 from telegram.ext import Application
 
 from core import db
-from core.config import MORNING_HOUR
+from core.config import DEFAULT_CITY, MORNING_HOUR
 from core.timezone import parse_utc, user_tz
 
 GREETINGS = [
@@ -38,9 +39,10 @@ GIF_URLS = [
     "https://cataas.com/cat/says/Good%20Morning?gif=true",
 ]
 
-def fetch_weather() -> str | None:
+def fetch_weather(city: str = "") -> str | None:
     try:
-        res = httpx.get("https://wttr.in/?format=j1", timeout=10)
+        url = f"https://wttr.in/{quote(city)}/?format=j1" if city else "https://wttr.in/?format=j1"
+        res = httpx.get(url, timeout=10)
         res.raise_for_status()
         data = res.json()
         cur = data["current_condition"][0]
@@ -75,7 +77,7 @@ def _day_summary(user: dict, weather: str | None) -> list[str]:
     for r in db.list_reminders(user["id"]):
         local = parse_utc(r["remind_at"]).astimezone(tz)
         if local.date() == today:
-            due_today.append(f"#{r['id']} — {local:%H:%M} — {r['message']}")
+            due_today.append(f"#{r['id']} — {local:%I:%M %p} — {r['message']}")
     if due_today:
         lines.append("⏰ Reminders today:")
         lines.extend(f"  {d}" for d in due_today[:5])
@@ -86,8 +88,6 @@ def _day_summary(user: dict, weather: str | None) -> list[str]:
 
 
 async def morning_routine(application: Application):
-    weather = fetch_weather()
-
     for user in db.all_users():
         try:
             tz = user_tz(user)
@@ -98,6 +98,7 @@ async def morning_routine(application: Application):
             if user.get("last_morning") == now.date().isoformat():
                 continue
 
+            weather = fetch_weather(user.get("city") or DEFAULT_CITY)
             greeting = random.choice(GREETINGS)
             summary = _day_summary(user, weather)
             chat_id = user["telegram_id"]

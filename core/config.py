@@ -21,6 +21,8 @@ SUPABASE_KEY = os.environ["SUPABASE_KEY"]
 
 DEFAULT_TIMEZONE = os.getenv("DEFAULT_TIMEZONE", "UTC+8")
 
+DEFAULT_CITY = os.getenv("DEFAULT_CITY", "Davao")
+
 MORNING_HOUR = int(os.getenv("MORNING_HOUR", "7"))
 
 ALLOWED_IDS = {

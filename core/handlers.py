@@ -52,7 +52,7 @@ async def tz_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         tz = user_tz(user)
         now = datetime.now(tz)
         await update.message.reply_text(
-            f"Your timezone is {user_tz_name(user)}. Current local time: {now:%Y-%m-%d %H:%M}."
+            f"Your timezone is {user_tz_name(user)}. Current local time: {now:%Y-%m-%d %I:%M %p}."
         )
         return
 
@@ -66,7 +66,7 @@ async def tz_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     db.set_timezone(user["id"], name)
     now = datetime.now(tz)
-    await update.message.reply_text(f"Timezone set to {name}. Current local time: {now:%Y-%m-%d %H:%M}.")
+    await update.message.reply_text(f"Timezone set to {name}. Current local time: {now:%Y-%m-%d %I:%M %p}.")
 
 
 @restrict

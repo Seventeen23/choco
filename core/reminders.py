@@ -71,7 +71,7 @@ async def remind_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return
         db.add_reminder(user["id"], message, run_utc, recurring=recurring)
         await update.message.reply_text(
-            f"⏰ One-time reminder set for {run_local:%Y-%m-%d %H:%M} {tz_name}: {message}"
+            f"⏰ One-time reminder set for {run_local:%Y-%m-%d %I:%M %p} {tz_name}: {message}"
         )
         return
 
@@ -84,8 +84,10 @@ async def remind_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(f"Couldn't parse that. {REMIND_USAGE}")
         return
     db.add_reminder(user["id"], message, run_utc, recurring=recurring)
+    hh12 = hh % 12 or 12
+    ap = "am" if hh < 12 else "pm"
     await update.message.reply_text(
-        f"⏰ Daily reminder set for {hh:02d}:{mm:02d} {tz_name}: {message}"
+        f"⏰ Daily reminder set for {hh12}:{mm:02d} {ap} {tz_name}: {message}"
     )
 
 
@@ -103,7 +105,7 @@ async def reminders_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     for r in items:
         local = parse_utc(r["remind_at"]).astimezone(tz)
         suffix = " (daily)" if r["recurring"] else ""
-        lines.append(f"#{r['id']} — {local:%Y-%m-%d %H:%M} {tz_name} — {r['message']}{suffix}")
+        lines.append(f"#{r['id']} — {local:%Y-%m-%d %I:%M %p} {tz_name} — {r['message']}{suffix}")
     await update.message.reply_text("*Upcoming reminders:*\n" + "\n".join(lines), parse_mode="Markdown")
 
 
