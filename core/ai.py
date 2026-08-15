@@ -2,7 +2,7 @@ import json
 from datetime import datetime, timedelta, timezone as dt_timezone
 
 import httpx
-from openai import OpenAI
+from openai import AuthenticationError, OpenAI, PermissionDeniedError, RateLimitError
 
 from core import db
 from core.config import (
@@ -10,21 +10,96 @@ from core.config import (
     OPENROUTER_MODEL,
     OPENROUTER_APP_NAME,
     OPENROUTER_SITE_URL,
+    GROQ_API_KEY,
+    GEMINI_API_KEY,
+    # SAMBANOVA_API_KEY,
 )
 from core.morning import _day_summary
 from core.reminders import parse_reminder_when
 from core.timezone import parse_utc, user_tz
 
 MODELS_URL = "https://openrouter.ai/api/v1/models"
-BASE_URL = "https://openrouter.ai/api/v1"
 
-_client_headers = {}
-if OPENROUTER_APP_NAME:
-    _client_headers["X-Title"] = OPENROUTER_APP_NAME
-if OPENROUTER_SITE_URL:
-    _client_headers["HTTP-Referer"] = OPENROUTER_SITE_URL
+_EXHAUSTIVE_ERRORS = (RateLimitError, AuthenticationError, PermissionDeniedError)
 
-client = OpenAI(base_url=BASE_URL, api_key=OPENROUTER_API_KEY, default_headers=_client_headers or None)
+_client_cache: dict[str, OpenAI] = {}
+_exhausted_until: dict[str, datetime] = {}
+
+
+def _providers() -> list[dict]:
+    providers = []
+    if OPENROUTER_API_KEY:
+        providers.append({
+            "name": "openrouter",
+            "base_url": "https://openrouter.ai/api/v1",
+            "api_key": OPENROUTER_API_KEY,
+            "models": "auto",
+        })
+    if GROQ_API_KEY:
+        providers.append({
+            "name": "groq",
+            "base_url": "https://api.groq.com/openai/v1",
+            "api_key": GROQ_API_KEY,
+            "models": [
+                "llama-3.3-70b-versatile",
+                "openai/gpt-oss-120b",
+                "qwen/qwen3.6-27b",
+                "llama-3.1-8b-instant",
+            ],
+        })
+    if GEMINI_API_KEY:
+        providers.append({
+            "name": "gemini",
+            "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+            "api_key": GEMINI_API_KEY,
+            "models": ["gemini-2.5-flash"],
+        })
+    # if SAMBANOVA_API_KEY:
+    #     providers.append({
+    #         "name": "sambanova",
+    #         "base_url": "https://api.sambanova.ai/v1",
+    #         "api_key": SAMBANOVA_API_KEY,
+    #         "models": [
+    #             "Meta-Llama-3.3-70B-Instruct",
+    #             "DeepSeek-V3.1",
+    #             "gpt-oss-120b",
+    #         ],
+    #     })
+    return providers
+
+
+def _get_client(provider: dict) -> OpenAI:
+    cached = _client_cache.get(provider["name"])
+    if cached is not None:
+        return cached
+    headers = {}
+    if provider["name"] == "openrouter":
+        if OPENROUTER_APP_NAME:
+            headers["X-Title"] = OPENROUTER_APP_NAME
+        if OPENROUTER_SITE_URL:
+            headers["HTTP-Referer"] = OPENROUTER_SITE_URL
+    client = OpenAI(
+        base_url=provider["base_url"],
+        api_key=provider["api_key"],
+        default_headers=headers or None,
+    )
+    _client_cache[provider["name"]] = client
+    return client
+
+
+def _next_midnight_utc() -> datetime:
+    return (datetime.now(dt_timezone.utc) + timedelta(days=1)).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+
+
+def _is_exhausted(key: str) -> bool:
+    until = _exhausted_until.get(key)
+    return until is not None and datetime.now(dt_timezone.utc) < until
+
+
+def _mark_exhausted(key: str) -> None:
+    _exhausted_until[key] = _next_midnight_utc()
 
 SYSTEM_PROMPT = (
     "You are Choco, a cute, friendly, and helpful personal assistant chatting with the user over Telegram. "
@@ -181,6 +256,15 @@ def model_chain() -> list[str]:
     return out
 
 
+def provider_model_chain() -> list[tuple[dict, str]]:
+    chain = []
+    for provider in _providers():
+        models = model_chain() if provider["models"] == "auto" else provider["models"]
+        for model in models:
+            chain.append((provider, model))
+    return chain
+
+
 # ---------- tool result formatters ----------
 def _fmt_todos(user: dict) -> str:
     items = db.list_todos(user["id"])
@@ -317,7 +401,7 @@ def _execute_tool_call(user: dict, tc) -> str:
         return f"Tool error: {exc}"
 
 
-def _chat_attempt(model: str, messages: list[dict], user: dict) -> tuple[str | None, Exception | None]:
+def _chat_attempt(client: OpenAI, model: str, messages: list[dict], user: dict) -> tuple[str | None, Exception | None]:
     try:
         for _ in range(MAX_TOOL_ROUNDS):
             response = client.chat.completions.create(
@@ -367,10 +451,16 @@ def chat_reply(user: dict, user_message: str) -> str:
 
     final_text = None
     last_error = None
-    for model in model_chain():
-        final_text, last_error = _chat_attempt(model, messages, user)
+    for provider, model in provider_model_chain():
+        key = f"{provider['name']}:{model}"
+        if _is_exhausted(key):
+            continue
+        final_text, last_error = _chat_attempt(_get_client(provider), model, messages, user)
         if last_error is None:
             break
+        if isinstance(last_error, _EXHAUSTIVE_ERRORS):
+            _mark_exhausted(key)
+        print(f"AI: {provider['name']}/{model} failed: {last_error}")
 
     if final_text is None:
         detail = f" ({last_error})" if last_error else ""
