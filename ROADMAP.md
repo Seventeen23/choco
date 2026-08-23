@@ -28,6 +28,26 @@ Found while shipping Tier 1/2; roughly priority order.
 - [ ] **Mini App settings tab** — timezone + check-in hours UI (depends on
   per-user schedule above).
 
+## Choco has opinions — flavor & insights
+
+Goofy personality layered on top of the data features. Static/local first (no
+extra LLM calls, zero latency), model-crafted lines only as a later luxury.
+
+- [ ] **Spending commentary** — `services/expenses.py` grows a
+  `commentary(rows)` helper: threshold rules per category (e.g. food > 40% of
+  total, a transport spike, a brand-new category appearing) mapped to pools of
+  cat-flavored quips — "someone REALLY loves chicken 🍗", "your wallet is
+  judging you 🙀", "gas prices said hi". Wire into `/expense` summaries, the
+  evening wrap-up, and the weekly digest. One remark per message, max.
+- [ ] **Reminder flavor** — when a reminder fires, match its text against a
+  keyword→quip table (church → "it's church time, go get blessed ⛪", gym →
+  "those weights won't lift themselves 💪", water, laundry, trash day…) and
+  prepend the themed line in `check_reminders`. Tone tiers: goofy by default,
+  softer wording for medicine/appointments; unmapped reminders stay plain ⏰.
+- [ ] **(Later) Model-crafted one-liners** — have the LLM write a single witty
+  line from the weekly digest numbers instead of static pools. Only after the
+  tool-use analytics table exists, so we know what it costs.
+
 ## Tier 3 — infrastructure
 
 - [ ] **Streaming edits** — placeholder message edited as reply chunks arrive.
