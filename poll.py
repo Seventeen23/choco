@@ -5,9 +5,15 @@ no public URL / ngrok / webhook needed.
     python poll.py
 """
 import asyncio
+import logging
 
 from core.bot import build_application, set_commands
 from core.scheduler import start_scheduler
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
 
 
 async def main():
@@ -19,7 +25,7 @@ async def main():
     start_scheduler(application)
 
     await application.updater.start_polling()
-    print("Bot is running (polling). Press Ctrl+C to stop.")
+    logging.getLogger(__name__).info("Bot is running (polling). Press Ctrl+C to stop.")
 
     try:
         await asyncio.Event().wait()

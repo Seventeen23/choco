@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 
 import httpx
@@ -8,6 +9,11 @@ from telegram import Update
 from core.bot import build_application, set_commands
 from core.config import TELEGRAM_WEBHOOK_SECRET, TELEGRAM_WEBHOOK_URL
 from core.scheduler import start_scheduler
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
 
 application = build_application()
 

@@ -1,4 +1,6 @@
 """Chat completion loop with tool use and multi-provider fallback."""
+import logging
+
 from openai import OpenAI
 
 from core import db
@@ -11,6 +13,8 @@ from core.ai.providers import (
     provider_model_chain,
 )
 from core.ai.tools import TOOLS, execute_tool_call
+
+logger = logging.getLogger(__name__)
 
 MAX_TOOL_ROUNDS = 5
 HISTORY_LIMIT = 20
@@ -82,12 +86,15 @@ def chat_reply(user: dict, user_message: str) -> str:
         key = f"{provider['name']}:{model}"
         if is_exhausted(key):
             continue
-        final_text, last_error = _chat_attempt(get_client(provider), model, messages, user)
+        # Copy the transcript per attempt so tool-loop mutations from a failed
+        # provider (e.g. dangling tool_calls) can't leak into the next retry.
+        attempt_messages = [dict(m) for m in messages]
+        final_text, last_error = _chat_attempt(get_client(provider), model, attempt_messages, user)
         if last_error is None:
             break
         if isinstance(last_error, EXHAUSTIVE_ERRORS):
             mark_exhausted(key)
-        print(f"AI: {provider['name']}/{model} failed: {last_error}")
+        logger.warning("AI %s/%s failed: %s", provider["name"], model, last_error)
 
     if final_text is None:
         detail = f" ({last_error})" if last_error else ""

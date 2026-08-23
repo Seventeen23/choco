@@ -1,3 +1,4 @@
+import logging
 import random
 from datetime import datetime
 from urllib.parse import quote
@@ -9,6 +10,8 @@ from core import db
 from core.config import DEFAULT_CITY, MORNING_HOUR
 from core.services.day_summary import build_day_summary
 from core.timeutil import user_tz
+
+logger = logging.getLogger(__name__)
 
 GREETINGS = [
     "Good morning! ☀️",
@@ -66,7 +69,9 @@ async def morning_routine(application: Application):
             tz = user_tz(user)
             now = datetime.now(tz)
 
-            if now.hour != MORNING_HOUR or now.minute > 1:
+            # last_morning guards duplicates, so any minute of the hour works —
+            # a restart mid-hour no longer skips the user for that day.
+            if now.hour != MORNING_HOUR:
                 continue
             if user.get("last_morning") == now.date().isoformat():
                 continue
@@ -89,4 +94,4 @@ async def morning_routine(application: Application):
 
             db.set_last_morning(user["id"], now.date().isoformat())
         except Exception as exc:
-            print(f"Morning routine failed for user {user.get('id')}: {exc}")
+            logger.exception("Morning routine failed for user %s: %s", user.get("id"), exc)

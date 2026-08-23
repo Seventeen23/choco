@@ -18,7 +18,10 @@ def restrict(func):
     async def wrapper(update: Update, context: ContextTypes.DEFAULT_TYPE):
         user = update.effective_user
         if not _is_allowed(user):
-            await update.message.reply_text("You're not allowed to use this bot.")
+            # effective_message also covers edited messages / channel posts,
+            # where update.message is None.
+            if update.effective_message is not None:
+                await update.effective_message.reply_text("You're not allowed to use this bot.")
             return
         return await func(update, context)
 

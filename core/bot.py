@@ -1,3 +1,5 @@
+import logging
+
 from telegram import BotCommand
 from telegram.ext import Application, CommandHandler, MessageHandler, filters
 
@@ -13,6 +15,8 @@ from core.handlers import (
     unremind_cmd,
 )
 from core.handlers.basic import chat_message
+
+logger = logging.getLogger(__name__)
 
 COMMANDS = [
     BotCommand("start", "Start the bot"),
@@ -30,11 +34,11 @@ async def set_commands(bot) -> None:
     try:
         await bot.set_my_commands(COMMANDS)
     except Exception as exc:  # noqa: BLE001
-        print(f"Failed to set command menu: {exc}")
+        logger.warning("Failed to set command menu: %s", exc)
 
 
 async def error_handler(update, context):
-    print(f"Error while handling update: {context.error}", exc_info=True)
+    logger.error("Error while handling update", exc_info=context.error)
     message = update.effective_message if update else None
     if message is not None:
         try:
