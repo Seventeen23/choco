@@ -43,12 +43,13 @@ GIF_URLS = [
     "https://cataas.com/cat/says/Good%20Morning?gif=true",
 ]
 
-def fetch_weather(city: str = "") -> str | None:
+async def fetch_weather(city: str = "") -> str | None:
     try:
         url = f"https://wttr.in/{quote(city)}/?format=j1" if city else "https://wttr.in/?format=j1"
-        res = httpx.get(url, timeout=10)
-        res.raise_for_status()
-        data = res.json()
+        async with httpx.AsyncClient(timeout=10) as client:
+            res = await client.get(url)
+            res.raise_for_status()
+            data = res.json()
         cur = data["current_condition"][0]
         temp = cur["temp_C"]
         desc = cur["weatherDesc"][0]["value"].strip()
@@ -76,7 +77,7 @@ async def morning_routine(application: Application):
             if user.get("last_morning") == now.date().isoformat():
                 continue
 
-            weather = fetch_weather(user.get("city") or DEFAULT_CITY)
+            weather = await fetch_weather(user.get("city") or DEFAULT_CITY)
             greeting = random.choice(GREETINGS)
             summary = build_day_summary(user, weather)
             chat_id = user["telegram_id"]

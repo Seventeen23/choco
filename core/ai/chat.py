@@ -1,7 +1,7 @@
 """Chat completion loop with tool use and multi-provider fallback."""
 import logging
 
-from openai import OpenAI
+from openai import AsyncOpenAI
 
 from core import db
 from core.ai.prompts import SYSTEM_PROMPT
@@ -32,10 +32,12 @@ def _msg_text(content) -> str:
     return str(content)
 
 
-def _chat_attempt(client: OpenAI, model: str, messages: list[dict], user: dict) -> tuple[str | None, Exception | None]:
+async def _chat_attempt(
+    client: AsyncOpenAI, model: str, messages: list[dict], user: dict
+) -> tuple[str | None, Exception | None]:
     try:
         for _ in range(MAX_TOOL_ROUNDS):
-            response = client.chat.completions.create(
+            response = await client.chat.completions.create(
                 model=model,
                 messages=messages,
                 tools=TOOLS,
@@ -72,7 +74,7 @@ def _chat_attempt(client: OpenAI, model: str, messages: list[dict], user: dict) 
         return None, exc
 
 
-def chat_reply(user: dict, user_message: str) -> str:
+async def chat_reply(user: dict, user_message: str) -> str:
     user_id = user["id"]
 
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
@@ -82,7 +84,7 @@ def chat_reply(user: dict, user_message: str) -> str:
 
     final_text = None
     last_error = None
-    for provider, model in provider_model_chain():
+    for provider, model in await provider_model_chain():
         key = f"{provider['name']}:{model}"
         if is_exhausted(key):
             continue

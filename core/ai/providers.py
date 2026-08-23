@@ -2,7 +2,7 @@
 from datetime import UTC, datetime, timedelta
 
 import httpx
-from openai import AuthenticationError, OpenAI, PermissionDeniedError, RateLimitError
+from openai import AsyncOpenAI, AuthenticationError, PermissionDeniedError, RateLimitError
 
 from core.config import (
     GEMINI_API_KEY,
@@ -18,7 +18,7 @@ MODELS_URL = "https://openrouter.ai/api/v1/models"
 
 EXHAUSTIVE_ERRORS = (RateLimitError, AuthenticationError, PermissionDeniedError)
 
-_client_cache: dict[str, OpenAI] = {}
+_client_cache: dict[str, AsyncOpenAI] = {}
 _exhausted_until: dict[str, datetime] = {}
 
 
@@ -64,7 +64,7 @@ def providers() -> list[dict]:
     return result
 
 
-def get_client(provider: dict) -> OpenAI:
+def get_client(provider: dict) -> AsyncOpenAI:
     cached = _client_cache.get(provider["name"])
     if cached is not None:
         return cached
@@ -74,7 +74,7 @@ def get_client(provider: dict) -> OpenAI:
             headers["X-Title"] = OPENROUTER_APP_NAME
         if OPENROUTER_SITE_URL:
             headers["HTTP-Referer"] = OPENROUTER_SITE_URL
-    client = OpenAI(
+    client = AsyncOpenAI(
         base_url=provider["base_url"],
         api_key=provider["api_key"],
         default_headers=headers or None,
@@ -109,15 +109,16 @@ _DISCOVERY_CACHE_TTL = 6 * 3600
 _discovery_cache: dict = {"models": [], "fetched": None}
 
 
-def discover_free_models(limit: int = 6) -> list[str]:
+async def discover_free_models(limit: int = 6) -> list[str]:
     now = datetime.now()
     fetched = _discovery_cache["fetched"]
     if fetched and (now - fetched).total_seconds() < _DISCOVERY_CACHE_TTL:
         return _discovery_cache["models"]
     try:
-        res = httpx.get(MODELS_URL, timeout=15)
-        res.raise_for_status()
-        data = res.json().get("data", [])
+        async with httpx.AsyncClient(timeout=15) as client:
+            res = await client.get(MODELS_URL)
+            res.raise_for_status()
+            data = res.json().get("data", [])
     except Exception:
         _discovery_cache["models"] = []
         _discovery_cache["fetched"] = now
@@ -148,8 +149,8 @@ def discover_free_models(limit: int = 6) -> list[str]:
     return models
 
 
-def model_chain() -> list[str]:
-    chain = [OPENROUTER_MODEL] + discover_free_models() + ["openrouter/free"]
+async def model_chain() -> list[str]:
+    chain = [OPENROUTER_MODEL] + await discover_free_models() + ["openrouter/free"]
     seen, out = set(), []
     for m in chain:
         m = (m or "").strip()
@@ -159,10 +160,16 @@ def model_chain() -> list[str]:
     return out
 
 
-def provider_model_chain() -> list[tuple[dict, str]]:
+async def provider_model_chain() -> list[tuple[dict, str]]:
     chain = []
+    auto_chain = None
     for provider in providers():
-        models = model_chain() if provider["models"] == "auto" else provider["models"]
+        if provider["models"] == "auto":
+            if auto_chain is None:
+                auto_chain = await model_chain()
+            models = auto_chain
+        else:
+            models = provider["models"]
         for model in models:
             chain.append((provider, model))
     return chain

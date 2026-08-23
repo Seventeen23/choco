@@ -80,5 +80,5 @@ async def chat_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = await current_user(update)
     text = update.message.text
     await update.message.chat.send_action("typing")
-    reply = ai.chat_reply(user, text)
+    reply = await ai.chat_reply(user, text)
     await update.message.reply_text(reply)
