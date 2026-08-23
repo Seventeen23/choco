@@ -61,10 +61,11 @@ async def _chat_attempt(
                     ],
                 })
                 for tc in msg.tool_calls:
+                    tool_result = await execute_tool_call(user, tc)
                     messages.append({
                         "role": "tool",
                         "tool_call_id": tc.id,
-                        "content": execute_tool_call(user, tc),
+                        "content": tool_result,
                     })
                 continue
             return _msg_text(msg.content), None

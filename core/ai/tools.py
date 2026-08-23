@@ -4,8 +4,10 @@ Implementations are thin: validation and persistence live in core.services,
 so slash commands and tools share one code path. Handlers here only adapt
 between loose LLM args and typed service calls, returning model-friendly strings.
 """
+import asyncio
 import json
 
+from core.ai import webtools
 from core.services import expenses as expense_svc
 from core.services import memories as memory_svc
 from core.services import reminders as reminder_svc
@@ -115,6 +117,14 @@ TOOLS = [
     _fn("forget_fact", "Delete a previously saved fact by its id.", {
         "memory_id": {"type": "integer", "description": "The memory id from recall_facts"},
     }, ["memory_id"]),
+    _fn("web_search", "Search the web and return top results with links and snippets. "
+        "Use for current events, facts you're unsure about, or anything outside the user's data.", {
+        "query": {"type": "string", "description": "The search query"},
+    }, ["query"]),
+    _fn("fetch_url", "Fetch a web page by URL and return its readable text. "
+        "Use after a web search to read a promising result, or when the user shares a link.", {
+        "url": {"type": "string", "description": "The full http(s) URL to fetch"},
+    }, ["url"]),
 ]
 
 
@@ -341,6 +351,14 @@ def _forget_fact(user: dict, args: dict) -> str:
     return "Forgotten 🗑️" if ok else "Memory not found."
 
 
+def _web_search(user: dict, args: dict) -> str:
+    return webtools.web_search(str((args or {}).get("query") or ""))
+
+
+def _fetch_url(user: dict, args: dict) -> str:
+    return webtools.fetch_url(str((args or {}).get("url") or ""))
+
+
 TOOL_HANDLERS = {
     "list_todos": lambda user, args: _fmt_todos(user),
     "list_reminders": lambda user, args: _fmt_reminders(user),
@@ -364,10 +382,14 @@ TOOL_HANDLERS = {
     "remember_fact": _remember_fact,
     "recall_facts": _recall_facts,
     "forget_fact": _forget_fact,
+    "web_search": _web_search,
+    "fetch_url": _fetch_url,
 }
 
 
-def execute_tool_call(user: dict, tc) -> str:
+async def execute_tool_call(user: dict, tc) -> str:
+    """Run a tool call off the event loop. DB-backed handlers are sync and run
+    in a worker thread; web handlers do their I/O there too."""
     handler = TOOL_HANDLERS.get(tc.function.name)
     try:
         if handler is None:
@@ -375,6 +397,6 @@ def execute_tool_call(user: dict, tc) -> str:
         args = json.loads(tc.function.arguments or "{}")
         if not isinstance(args, dict):
             args = {}
-        return handler(user, args)
+        return await asyncio.to_thread(handler, user, args)
     except Exception as exc:
         return f"Tool error: {exc}"

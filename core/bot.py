@@ -3,6 +3,7 @@ import logging
 from telegram import BotCommand
 from telegram.ext import Application, CommandHandler, MessageHandler, filters
 
+from core.callbacks import register as register_callbacks
 from core.config import TELEGRAM_BOT_TOKEN
 from core.handlers import (
     expense_cmd,
@@ -14,7 +15,7 @@ from core.handlers import (
     tz_cmd,
     unremind_cmd,
 )
-from core.handlers.basic import chat_message
+from core.handlers.basic import chat_message, voice_message
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +60,8 @@ def build_application() -> Application:
     application.add_handler(CommandHandler("unremind", unremind_cmd))
     application.add_handler(CommandHandler("expense", expense_cmd))
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, chat_message))
+    application.add_handler(MessageHandler(filters.VOICE, voice_message))
+    register_callbacks(application)
 
     application.add_error_handler(error_handler)
 

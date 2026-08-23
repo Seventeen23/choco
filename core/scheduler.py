@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application
 
 from core import db
@@ -15,6 +16,14 @@ logger = logging.getLogger(__name__)
 _CATCHUP_CAP = 3660  # safety bound when skipping missed occurrences
 
 
+def _reminder_keyboard(reminder_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([[
+        InlineKeyboardButton("✅ Done", callback_data=f"rem:done:{reminder_id}"),
+        InlineKeyboardButton("💤 10 min", callback_data=f"rem:snooze:{reminder_id}"),
+        InlineKeyboardButton("📅 Tomorrow", callback_data=f"rem:tomorrow:{reminder_id}"),
+    ]])
+
+
 def start_scheduler(application: Application) -> AsyncIOScheduler:
     scheduler = AsyncIOScheduler()
 
@@ -23,7 +32,11 @@ def start_scheduler(application: Application) -> AsyncIOScheduler:
         for reminder in db.due_reminders():
             telegram_id = reminder["users"]["telegram_id"]
             try:
-                await application.bot.send_message(chat_id=telegram_id, text=f"⏰ {reminder['message']}")
+                await application.bot.send_message(
+                    chat_id=telegram_id,
+                    text=f"⏰ {reminder['message']}",
+                    reply_markup=_reminder_keyboard(reminder["id"]),
+                )
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Failed to send reminder %s: %s", reminder["id"], exc)
                 continue

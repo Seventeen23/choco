@@ -1,4 +1,5 @@
 """AI tool handlers exercised end-to-end with a stubbed DB layer."""
+import asyncio
 import json
 
 import pytest
@@ -98,11 +99,11 @@ def test_undo_expense(monkeypatch):
 
 def test_execute_tool_call_unknown():
     tc = FakeTC("does_not_exist")
-    assert execute_tool_call(USER, tc) == "Unknown tool: does_not_exist"
+    assert asyncio.run(execute_tool_call(USER, tc)) == "Unknown tool: does_not_exist"
 
 
 def test_execute_tool_call_bad_args():
     class BadTC:
         function = type("F", (), {"name": "list_todos", "arguments": "{not json"})()
 
-    assert "Tool error" in execute_tool_call(USER, BadTC())
+    assert "Tool error" in asyncio.run(execute_tool_call(USER, BadTC()))

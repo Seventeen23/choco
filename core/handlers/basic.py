@@ -1,10 +1,13 @@
 import re
+import tempfile
 from datetime import datetime
+from pathlib import Path
 
 from telegram import Update
 from telegram.ext import ContextTypes
 
 from core import ai, db
+from core.ai.speech import TranscribeError, transcribe
 from core.auth import current_user, restrict
 from core.timeutil import tz_from_string, user_tz, user_tz_name
 
@@ -33,7 +36,8 @@ HELP_TEXT = (
     "/expense add <amount> <category> [note] — log an expense\n"
     "/expense today|week|month — spending summary\n"
     "/expense undo — remove the latest expense\n\n"
-    "Anything else you type goes straight to chat with me."
+    "Anything else you type goes straight to chat with me. "
+    "Voice notes work too — I'll listen and reply. 🎙️"
 )
 
 
@@ -99,3 +103,29 @@ async def chat_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.chat.send_action("typing")
     reply = await ai.chat_reply(user, text)
     await update.message.reply_text(reply)
+
+
+@restrict
+async def voice_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user = await current_user(update)
+    await update.message.chat.send_action("typing")
+
+    fd, tmp_path = tempfile.mkstemp(suffix=".ogg")
+    Path(tmp_path).unlink()  # let PTB create the file itself
+    try:
+        voice_file = await update.message.voice.get_file()
+        await voice_file.download_to_drive(custom_path=tmp_path)
+        try:
+            text = await transcribe(tmp_path)
+        except TranscribeError:
+            await update.message.reply_text(
+                "I couldn't listen to that right now — is a Groq API key set? 🙀"
+            )
+            return
+        if not text:
+            await update.message.reply_text("I couldn't make out any words there. 🔉")
+            return
+        reply = await ai.chat_reply(user, text)
+        await update.message.reply_text(f'🗣️ "{text}"\n\n{reply}')
+    finally:
+        Path(tmp_path).unlink(missing_ok=True)
