@@ -7,11 +7,12 @@ from openai import AsyncOpenAI, AuthenticationError, PermissionDeniedError, Rate
 from core.config import (
     GEMINI_API_KEY,
     GROQ_API_KEY,
+    MODEL_DISCOVERY_TTL,
+    # SAMBANOVA_API_KEY,
     OPENROUTER_API_KEY,
     OPENROUTER_APP_NAME,
     OPENROUTER_MODEL,
     OPENROUTER_SITE_URL,
-    # SAMBANOVA_API_KEY,
 )
 
 MODELS_URL = "https://openrouter.ai/api/v1/models"
@@ -105,14 +106,13 @@ def mark_exhausted(key: str) -> None:
 _FREE_PRIORITY = [
     "gemma", "gpt-oss", "nemotron", "qwen", "glm", "laguna", "kimi", "owl", "trinity", "minimax",
 ]
-_DISCOVERY_CACHE_TTL = 6 * 3600
 _discovery_cache: dict = {"models": [], "fetched": None}
 
 
 async def discover_free_models(limit: int = 6) -> list[str]:
     now = datetime.now()
     fetched = _discovery_cache["fetched"]
-    if fetched and (now - fetched).total_seconds() < _DISCOVERY_CACHE_TTL:
+    if fetched and (now - fetched).total_seconds() < MODEL_DISCOVERY_TTL:
         return _discovery_cache["models"]
     try:
         async with httpx.AsyncClient(timeout=15) as client:

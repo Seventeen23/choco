@@ -26,6 +26,11 @@ def set_timezone(user_id: int, timezone_name: str) -> bool:
     return bool(res.data)
 
 
+def set_city(user_id: int, city: str) -> bool:
+    res = supabase.table("users").update({"city": city}).eq("id", user_id).execute()
+    return bool(res.data)
+
+
 def all_users() -> list[dict]:
     return supabase.table("users").select("*").execute().data
 

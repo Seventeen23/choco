@@ -26,6 +26,16 @@ DEFAULT_CITY = os.getenv("DEFAULT_CITY", "Davao")
 
 MORNING_HOUR = int(os.getenv("MORNING_HOUR", "7"))
 
+# --- AI chat ---
+LLM_MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", "700"))
+LLM_TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0.7"))
+HISTORY_LIMIT = int(os.getenv("HISTORY_LIMIT", "20"))
+MAX_TOOL_ROUNDS = int(os.getenv("MAX_TOOL_ROUNDS", "5"))
+MODEL_DISCOVERY_TTL = int(os.getenv("MODEL_DISCOVERY_TTL", str(6 * 3600)))
+
+# --- Ops ---
+KEEPALIVE_INTERVAL = int(os.getenv("KEEPALIVE_INTERVAL", "240"))
+
 ALLOWED_IDS = {
     int(x) for x in os.getenv("ALLOWED_IDS", "").split(",") if x.strip().isdigit()
 }

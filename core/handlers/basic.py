@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 
 from telegram import Update
@@ -10,8 +11,9 @@ from core.timeutil import tz_from_string, user_tz, user_tz_name
 HELP_TEXT = (
     "*Choco Bot*\n\n"
     "*Timezone*\n"
-    "/tz — show your timezone\n"
-    "/tz <name> — set it (IANA name, e.g. Asia/Singapore, or offset, e.g. UTC+8)\n\n"
+    "/tz — show your timezone and weather city\n"
+    "/tz <name> [city] — set timezone (IANA name or UTC offset) and optionally your city "
+    "for the morning weather, e.g. /tz Asia/Manila Davao\n\n"
     "*Todo*\n"
     "/todo add <text> — add a task\n"
     "/todo list — show open tasks\n"
@@ -57,22 +59,37 @@ async def tz_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not args:
         tz = user_tz(user)
         now = datetime.now(tz)
+        city_note = f" Weather city: {user['city']}." if user.get("city") else ""
         await update.message.reply_text(
-            f"Your timezone is {user_tz_name(user)}. Current local time: {now:%Y-%m-%d %I:%M %p}."
+            f"Your timezone is {user_tz_name(user)}. Current local time: {now:%Y-%m-%d %I:%M %p}.{city_note}"
         )
         return
 
-    name = " ".join(args).strip().upper()
-    tz = tz_from_string(name)
-    if tz is None:
+    # Longest prefix that parses as a timezone; the rest is the weather city.
+    matched = None
+    for i in range(len(args), 0, -1):
+        candidate = " ".join(args[:i])
+        tz = tz_from_string(candidate)
+        if tz is not None:
+            matched = (candidate, tz, args[i:])
+            break
+    if matched is None:
         await update.message.reply_text(
             "Invalid timezone. Use an IANA name (e.g. Asia/Singapore) or a UTC offset (e.g. UTC+8)."
         )
         return
 
+    raw_name, tz, city_parts = matched
+    # Store offsets in a canonical uppercase form; keep IANA names as typed.
+    name = raw_name.upper() if re.fullmatch(r"(?:UTC|GMT)?[+-].*", raw_name, re.IGNORECASE) else raw_name
     db.set_timezone(user["id"], name)
-    now = datetime.now(tz)
-    await update.message.reply_text(f"Timezone set to {name}. Current local time: {now:%Y-%m-%d %I:%M %p}.")
+
+    reply = f"Timezone set to {name}. Current local time: {datetime.now(tz):%Y-%m-%d %I:%M %p}."
+    city = " ".join(city_parts).strip()
+    if city:
+        db.set_city(user["id"], city)
+        reply += f" Weather city set to {city}. ☀️"
+    await update.message.reply_text(reply)
 
 
 @restrict

@@ -32,7 +32,7 @@ def tz_from_string(name: str) -> tzinfo | None:
 
 def user_tz(user: dict) -> tzinfo:
     tz = tz_from_string(user.get("timezone") or DEFAULT_TIMEZONE)
-    return tz if tz is not None else dt_timezone(timedelta(hours=8))
+    return tz if tz is not None else UTC
 
 
 def user_tz_name(user: dict) -> str:

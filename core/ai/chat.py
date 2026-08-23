@@ -13,11 +13,9 @@ from core.ai.providers import (
     provider_model_chain,
 )
 from core.ai.tools import TOOLS, execute_tool_call
+from core.config import HISTORY_LIMIT, LLM_MAX_TOKENS, LLM_TEMPERATURE, MAX_TOOL_ROUNDS
 
 logger = logging.getLogger(__name__)
-
-MAX_TOOL_ROUNDS = 5
-HISTORY_LIMIT = 20
 
 
 def _msg_text(content) -> str:
@@ -41,8 +39,8 @@ async def _chat_attempt(
                 model=model,
                 messages=messages,
                 tools=TOOLS,
-                max_tokens=700,
-                temperature=0.7,
+                max_tokens=LLM_MAX_TOKENS,
+                temperature=LLM_TEMPERATURE,
             )
             msg = response.choices[0].message
             if msg.tool_calls:
