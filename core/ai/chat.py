@@ -92,7 +92,7 @@ async def chat_reply(user: dict, user_message: str) -> str:
         # Copy the transcript per attempt so tool-loop mutations from a failed
         # provider (e.g. dangling tool_calls) can't leak into the next retry.
         attempt_messages = [dict(m) for m in messages]
-        final_text, last_error = _chat_attempt(get_client(provider), model, attempt_messages, user)
+        final_text, last_error = await _chat_attempt(get_client(provider), model, attempt_messages, user)
         if last_error is None:
             break
         if isinstance(last_error, EXHAUSTIVE_ERRORS):
