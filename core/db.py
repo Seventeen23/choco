@@ -45,6 +45,17 @@ def set_last_morning(user_id: int, local_date: str) -> bool:
     return bool(res.data)
 
 
+_STAMP_COLUMNS = {"last_morning", "last_noon", "last_evening", "last_weekly_digest"}
+
+
+def set_daily_stamp(user_id: int, column: str, local_date: str) -> bool:
+    """Stamp a daily/weekly push marker column on the user row."""
+    if column not in _STAMP_COLUMNS:
+        raise ValueError(f"unknown stamp column: {column!r}")
+    res = supabase.table("users").update({column: local_date}).eq("id", user_id).execute()
+    return bool(res.data)
+
+
 # ---------- todos ----------
 def add_todo(user_id: int, title: str) -> dict:
     return supabase.table("todos").insert({"user_id": user_id, "title": title}).execute().data[0]
@@ -71,12 +82,24 @@ def todo_count(user_id: int) -> int:
 def complete_todo(user_id: int, todo_id: int) -> bool:
     res = (
         supabase.table("todos")
-        .update({"is_done": True})
+        .update({"is_done": True, "completed_at": datetime.now(UTC).isoformat()})
         .eq("user_id", user_id)
         .eq("id", todo_id)
         .execute()
     )
     return bool(res.data)
+
+
+def todos_completed_since(user_id: int, since: datetime) -> list[dict]:
+    return (
+        supabase.table("todos")
+        .select("id, title, completed_at")
+        .eq("user_id", user_id)
+        .eq("is_done", True)
+        .gte("completed_at", since.isoformat())
+        .execute()
+        .data
+    )
 
 
 def delete_todo(user_id: int, todo_id: int) -> bool:
@@ -159,6 +182,17 @@ def list_reminders(user_id: int) -> list[dict]:
         .execute()
         .data
     )
+
+
+def get_reminder_with_owner(reminder_id: int) -> dict | None:
+    res = (
+        supabase.table("reminders")
+        .select("*, users(telegram_id)")
+        .eq("id", reminder_id)
+        .limit(1)
+        .execute()
+    )
+    return res.data[0] if res.data else None
 
 
 def delete_reminder(user_id: int, reminder_id: int) -> bool:
@@ -277,6 +311,34 @@ def update_expense(
         .execute()
     )
     return res.data[0] if res.data else None
+
+
+# ---------- memories (long-term facts) ----------
+def add_memory(user_id: int, content: str) -> dict:
+    return supabase.table("memories").insert({"user_id": user_id, "content": content}).execute().data[0]
+
+
+def list_memories(user_id: int, limit: int = 50) -> list[dict]:
+    return (
+        supabase.table("memories")
+        .select("*")
+        .eq("user_id", user_id)
+        .order("created_at", desc=True)
+        .limit(limit)
+        .execute()
+        .data
+    )
+
+
+def delete_memory(user_id: int, memory_id: int) -> bool:
+    res = (
+        supabase.table("memories")
+        .delete()
+        .eq("user_id", user_id)
+        .eq("id", memory_id)
+        .execute()
+    )
+    return bool(res.data)
 
 
 # ---------- chat history ----------

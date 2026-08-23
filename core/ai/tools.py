@@ -7,6 +7,7 @@ between loose LLM args and typed service calls, returning model-friendly strings
 import json
 
 from core.services import expenses as expense_svc
+from core.services import memories as memory_svc
 from core.services import reminders as reminder_svc
 from core.services import todos as todo_svc
 from core.services.day_summary import build_day_summary
@@ -104,6 +105,16 @@ TOOLS = [
         "category": {"type": "string", "description": "New category (optional)"},
         "note": {"type": "string", "description": "New note (optional)"},
     }, ["which"]),
+    _fn("remember_fact", "Save a lasting fact or preference about the user (e.g. 'is vegetarian', "
+        "'gym every friday', 'birthday is March 5'). Use whenever they share something worth remembering.", {
+        "fact": {"type": "string", "description": "The fact to remember"},
+    }, ["fact"]),
+    _fn("recall_facts", "Look up saved facts about the user. Optionally filter by keyword.", {
+        "keyword": {"type": "string", "description": "Optional word to filter by"},
+    }, []),
+    _fn("forget_fact", "Delete a previously saved fact by its id.", {
+        "memory_id": {"type": "integer", "description": "The memory id from recall_facts"},
+    }, ["memory_id"]),
 ]
 
 
@@ -307,6 +318,29 @@ def _edit_expense(user: dict, args: dict) -> str:
     )
 
 
+def _remember_fact(user: dict, args: dict) -> str:
+    try:
+        row = memory_svc.remember(user["id"], args.get("fact"))
+    except ValueError as exc:
+        return f"Error: {exc}"
+    return f"Noted 🐾 (memory #{row['id']})"
+
+
+def _recall_facts(user: dict, args: dict) -> str:
+    items = memory_svc.recall(user["id"], keyword=str((args or {}).get("keyword") or ""))
+    if not items:
+        return "No saved facts match."
+    return json.dumps([{"id": m["id"], "content": m["content"]} for m in items])
+
+
+def _forget_fact(user: dict, args: dict) -> str:
+    try:
+        ok = memory_svc.forget(user["id"], (args or {}).get("memory_id"))
+    except ValueError as exc:
+        return f"Error: {exc}"
+    return "Forgotten 🗑️" if ok else "Memory not found."
+
+
 TOOL_HANDLERS = {
     "list_todos": lambda user, args: _fmt_todos(user),
     "list_reminders": lambda user, args: _fmt_reminders(user),
@@ -327,6 +361,9 @@ TOOL_HANDLERS = {
     "add_expense": _add_expense,
     "undo_expense": _undo_expense,
     "edit_expense": _edit_expense,
+    "remember_fact": _remember_fact,
+    "recall_facts": _recall_facts,
+    "forget_fact": _forget_fact,
 }
 
 

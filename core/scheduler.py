@@ -6,6 +6,7 @@ from apscheduler.triggers.cron import CronTrigger
 from telegram.ext import Application
 
 from core import db
+from core.checkins import evening_sweep, noon_sweep, weekly_digest_sweep
 from core.morning import morning_routine
 from core.services.reminders import next_occurrence
 
@@ -43,5 +44,8 @@ def start_scheduler(application: Application) -> AsyncIOScheduler:
 
     scheduler.add_job(check_reminders, "interval", seconds=60, id="reminder_check")
     scheduler.add_job(morning_routine, CronTrigger(minute="*"), args=[application], id="morning_check")
+    scheduler.add_job(noon_sweep, CronTrigger(minute="*"), args=[application], id="noon_check")
+    scheduler.add_job(evening_sweep, CronTrigger(minute="*"), args=[application], id="evening_check")
+    scheduler.add_job(weekly_digest_sweep, CronTrigger(minute="*"), args=[application], id="weekly_digest")
     scheduler.start()
     return scheduler

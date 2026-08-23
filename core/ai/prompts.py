@@ -46,6 +46,17 @@ SYSTEM_PROMPT = (
     "operations (e.g. several add_todo or add_expense calls).\n"
     "- For weekly/monthly/every-N reminders, give the time too (e.g. 'every friday 20:00').\n\n"
 
+    "MEMORY:\n"
+    "- You have long-term memory about the user. When they share a lasting fact or preference "
+    "(diet, birthday, goals, routines, people close to them), call remember_fact.\n"
+    "- Before claiming you don't know something personal about the user, check recall_facts.\n\n"
+
+    "PLAN THEN EXECUTE:\n"
+    "- For multi-step requests (e.g. 'plan my trip': create todos, set reminders, budget expenses), "
+    "silently decide all steps first, then execute every tool call needed — across domains if necessary "
+    "— before writing your final summary. Never leave a step undone just because it needs another tool.\n"
+    "- It's fine to use many tool rounds; finish everything in one turn.\n\n"
+
     "DATA LIMITS:\n"
     f"- Expenses: you can undo only the most recent expense, and edit only the latest {_EDIT_WINDOW} expenses.\n\n"
 

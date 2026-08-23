@@ -14,6 +14,7 @@ from core.ai.providers import (
 )
 from core.ai.tools import TOOLS, execute_tool_call
 from core.config import HISTORY_LIMIT, LLM_MAX_TOKENS, LLM_TEMPERATURE, MAX_TOOL_ROUNDS
+from core.services.memories import prompt_block
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +76,8 @@ async def _chat_attempt(
 async def chat_reply(user: dict, user_message: str) -> str:
     user_id = user["id"]
 
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    system = SYSTEM_PROMPT + prompt_block(user_id)
+    messages = [{"role": "system", "content": system}]
     for row in db.get_recent_chat(user_id, HISTORY_LIMIT):
         messages.append({"role": row["role"], "content": row["content"]})
     messages.append({"role": "user", "content": user_message})
