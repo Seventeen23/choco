@@ -44,6 +44,9 @@ SYSTEM_PROMPT = (
     "and confirming each one briefly in your reply.\n"
     "- Batch several function calls into a single assistant turn whenever you need multiple "
     "operations (e.g. several add_todo or add_expense calls).\n"
+    "- A bare time (e.g. '18:30') means a ONE-TIME reminder — today, or tomorrow if that time "
+    "has passed. Only use 'every day / every friday / every month / every N days' when the user "
+    "asks for a repeating reminder.\n"
     "- For weekly/monthly/every-N reminders, give the time too (e.g. 'every friday 20:00').\n\n"
 
     "MEMORY:\n"

@@ -66,21 +66,24 @@ TOOLS = [
     }, ["id"]),
     _fn("delete_all_todos", "Delete all of the user's todos.", {}, []),
     _fn("clear_done", "Delete all of the user's completed todos.", {}, []),
-    _fn("add_reminder", "Set a reminder in the user's local time. Recurring formats: 'HH:MM' (daily), "
-        "'every <weekday> [HH:MM]' (weekly, e.g. 'every friday 20:00'), 'every month [HH:MM]' (monthly), "
-        "'every <N> days [HH:MM]' (e.g. 'every 3 days 20:00'). "
-        "For one-time reminders use a date like 'YYYY-MM-DD HH:MM', 'MM-DD HH:MM', "
-        "'8/16 09:30', 'aug 16 09:30' or '16 august 09:30' (year defaults to current). "
-        "If no time is given, defaults to 7:00 AM.", {
+    _fn("add_reminder", "Set a reminder in the user's local time. A bare time like '17:00' or '5pm' "
+        "means a ONE-TIME reminder today (tomorrow if that time has already passed). Only use "
+        "recurring phrasing when the user asks for repeats: 'every day 07:00' (daily), "
+        "'every friday 20:00' (weekly), 'every month 09:00' (monthly), 'every 3 days 20:00'. "
+        "One-time reminders can also take a date: 'YYYY-MM-DD HH:MM', 'aug 16 09:30', '8/16 09:30' "
+        "(year defaults to current). If no time is given, defaults to 7:00 AM.", {
         "when": {
             "type": "string",
-            "description": "When to remind, e.g. 'HH:MM', '08-16 09:30', 'aug 16 09:30', or 'every friday 20:00'",
+            "description": "When to remind, e.g. '18:30' (one-time today), 'every day 07:00', "
+            "'every friday 20:00', or '2026-08-25 14:00'",
         },
         "message": {"type": "string", "description": "What to remind them about"},
     }, ["when", "message"]),
     _fn("update_reminder", "Change a reminder's time and/or message.", {
         "id": {"type": "integer", "description": "The reminder id"},
-        "when": {"type": "string", "description": "New time (same formats as add_reminder)"},
+        "when": {"type": "string",
+                 "description": "New time (same formats as add_reminder; a bare 'HH:MM' is one-time, "
+                                "'every day/friday/month/N days' repeats)"},
         "message": {"type": "string", "description": "New reminder text"},
     }, ["id"]),
     _fn("query_reminders",
@@ -246,7 +249,9 @@ def _add_reminder(user: dict, args: dict) -> str:
     message = str(args.get("message") or "").strip()
     tz = user_tz(user)
     try:
-        run_utc, recurring = reminder_svc.set_from_spec(user["id"], when, message, tz)
+        run_utc, recurring = reminder_svc.set_from_spec(
+            user["id"], when, message, tz, default_daily=False
+        )
     except ValueError as exc:
         return f"Error: {exc}"
     return reminder_svc.reminder_set_text(run_utc, recurring, tz, user_tz_name(user), message)
@@ -259,7 +264,9 @@ def _update_reminder(user: dict, args: dict) -> str:
     when = str(args.get("when") or "").strip()
     message = str(args.get("message") or "").strip()
     try:
-        ok = reminder_svc.update_from_spec(user["id"], reminder_id, when, message, user_tz(user))
+        ok = reminder_svc.update_from_spec(
+            user["id"], reminder_id, when, message, user_tz(user), default_daily=False
+        )
     except ValueError as exc:
         return f"Error: {exc}"
     return "Updated reminder ✅" if ok else "Reminder not found."

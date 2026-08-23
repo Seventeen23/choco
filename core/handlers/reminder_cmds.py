@@ -39,7 +39,9 @@ async def remind_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     try:
-        run_utc, recurring = reminders.set_from_spec(user["id"], when, message, tz, allow_past=False)
+        run_utc, recurring = reminders.set_from_spec(
+            user["id"], when, message, tz, allow_past=False, default_daily=True
+        )
     except reminders.PastTimeError:
         await update.message.reply_text("That time is in the past. ⏳")
         return

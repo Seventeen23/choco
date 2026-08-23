@@ -149,11 +149,17 @@ def _parse_one_time(when: str, now_local: datetime, tz) -> datetime | None:
     return None
 
 
-def parse_reminder_when(when: str, message: str, tz) -> tuple[datetime, str | None]:
+def parse_reminder_when(
+    when: str, message: str, tz, default_daily: bool = False, *, now=None
+) -> tuple[datetime, str | None]:
     """Parse a remind time spec. Returns (utc_datetime, recurring) where recurring
-    is None | 'daily' | 'weekly' | 'monthly' | 'every_N' (N = days)."""
+    is None | 'daily' | 'weekly' | 'monthly' | 'every_N' (N = days).
+
+    A bare 'HH:MM' is one-time (today, or tomorrow once the time has passed)
+    unless default_daily is True — the slash command keeps its documented
+    '/remind HH:MM = every day' behaviour."""
     when = when.strip()
-    now_local = datetime.now(tz)
+    now_local = now or datetime.now(tz)
 
     one_time = _parse_one_time(when, now_local, tz)
     if one_time is not None:
@@ -172,8 +178,15 @@ def parse_reminder_when(when: str, message: str, tz) -> tuple[datetime, str | No
     body = " ".join(body_parts).strip()
     tm = parsed
 
-    # Daily: HH:MM (or 'every day')
-    if (tm and not body) or body.lower() in ("every day", "day", "daily"):
+    # Bare time with no other words.
+    if tm and not body:
+        run_local = now_local.replace(hour=tm[0], minute=tm[1], second=0, microsecond=0)
+        if run_local <= now_local:
+            run_local += timedelta(days=1)
+        return run_local.astimezone(UTC), "daily" if default_daily else None
+
+    # Daily: 'every day' / 'daily'
+    if body.lower() in ("every day", "day", "daily"):
         hh, mm = tm or (_DEFAULT_HH, _DEFAULT_MM)
         run_local = now_local.replace(hour=hh, minute=mm, second=0, microsecond=0)
         if run_local <= now_local:
@@ -239,14 +252,17 @@ def upcoming(user_id: int) -> list[dict]:
 
 
 def set_from_spec(
-    user_id: int, when: str, message: str, tz, allow_past: bool = True
+    user_id: int, when: str, message: str, tz, allow_past: bool = True,
+    default_daily: bool = False,
 ) -> tuple[datetime, str | None]:
     """Validate + parse + persist a new reminder. Raises ValueError on bad input.
 
-    One-time reminders in the past are rejected unless allow_past is True."""
+    One-time reminders in the past are rejected unless allow_past is True.
+    default_daily=True keeps the slash-command behaviour where a bare 'HH:MM'
+    means every day; natural-language calls default to a one-time reminder."""
     if not when.strip() or not message.strip():
         raise ValueError("both the time and the message are required")
-    run_utc, recurring = parse_reminder_when(when, message, tz)
+    run_utc, recurring = parse_reminder_when(when, message, tz, default_daily=default_daily)
     if not allow_past and recurring is None and run_utc <= datetime.now(UTC):
         raise PastTimeError("that time is in the past")
     db.add_reminder(user_id, message, run_utc, recurring=recurring)
@@ -254,14 +270,15 @@ def set_from_spec(
 
 
 def update_from_spec(
-    user_id: int, reminder_id: int, when: str, message: str, tz
+    user_id: int, reminder_id: int, when: str, message: str, tz,
+    default_daily: bool = False,
 ) -> bool:
     """Change an existing reminder's time and/or message. Raises ValueError on bad input."""
     if not when and not message:
         raise ValueError("provide a new time and/or message")
     new_at = recurring = None
     if when:
-        new_at, recurring = parse_reminder_when(when, message, tz)
+        new_at, recurring = parse_reminder_when(when, message, tz, default_daily=default_daily)
     return db.update_reminder(
         user_id,
         reminder_id,

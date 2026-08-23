@@ -46,7 +46,7 @@ def test_parse_time_invalid(text):
 # ---------- daily ----------
 
 def test_daily_sets_expected_clock():
-    run_utc, recurring = parse_reminder_when("21:30", "x", TZ)
+    run_utc, recurring = parse_reminder_when("21:30", "x", TZ, default_daily=True)
     local = to_local(run_utc)
     assert (local.hour, local.minute) == (21, 30)
     assert recurring == "daily"
@@ -55,14 +55,40 @@ def test_daily_sets_expected_clock():
 def test_daily_rolls_to_tomorrow_when_past():
     now_local = datetime.now(TZ)
     past_hour = (now_local.hour - 1) % 24
-    run_utc, recurring = parse_reminder_when(f"{past_hour}:00", "x", TZ)
+    run_utc, recurring = parse_reminder_when(f"{past_hour}:00", "x", TZ, default_daily=True)
     local = to_local(run_utc)
     assert recurring == "daily"
     assert local.date() > now_local.date() or local.hour < now_local.hour
 
 
-def test_bare_time_is_daily():
-    _, recurring = parse_reminder_when("7am", "hello", TZ)
+# ---------- bare time defaults to one-time (chat / AI tool path) ----------
+
+NOW = datetime(2026, 8, 23, 20, 0, tzinfo=TZ)  # Sunday 8pm local
+
+
+def test_bare_time_is_one_time_today():
+    run_utc, recurring = parse_reminder_when("18:30", "x", TZ, now=NOW.replace(hour=12))
+    local = to_local(run_utc)
+    assert recurring is None
+    assert local.date() == NOW.date()
+    assert (local.hour, local.minute) == (18, 30)
+
+
+def test_bare_time_in_past_rolls_to_tomorrow_once():
+    run_utc, recurring = parse_reminder_when("09:00", "x", TZ, now=NOW)
+    local = to_local(run_utc)
+    assert recurring is None
+    assert local.date() == datetime(2026, 8, 24).date()
+    assert (local.hour, local.minute) == (9, 0)
+
+
+def test_default_daily_flag_keeps_slash_behaviour():
+    _, recurring = parse_reminder_when("09:00", "x", TZ, default_daily=True, now=NOW)
+    assert recurring == "daily"
+
+
+def test_explicit_every_day_still_daily_without_flag():
+    _, recurring = parse_reminder_when("every day 09:00", "x", TZ, now=NOW)
     assert recurring == "daily"
 
 
