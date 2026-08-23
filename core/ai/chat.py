@@ -1,0 +1,101 @@
+"""Chat completion loop with tool use and multi-provider fallback."""
+from openai import OpenAI
+
+from core import db
+from core.ai.prompts import SYSTEM_PROMPT
+from core.ai.providers import (
+    EXHAUSTIVE_ERRORS,
+    get_client,
+    is_exhausted,
+    mark_exhausted,
+    provider_model_chain,
+)
+from core.ai.tools import TOOLS, execute_tool_call
+
+MAX_TOOL_ROUNDS = 5
+HISTORY_LIMIT = 20
+
+
+def _msg_text(content) -> str:
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(
+            str(part.get("text", "")) for part in content if isinstance(part, dict)
+        )
+    return str(content)
+
+
+def _chat_attempt(client: OpenAI, model: str, messages: list[dict], user: dict) -> tuple[str | None, Exception | None]:
+    try:
+        for _ in range(MAX_TOOL_ROUNDS):
+            response = client.chat.completions.create(
+                model=model,
+                messages=messages,
+                tools=TOOLS,
+                max_tokens=700,
+                temperature=0.7,
+            )
+            msg = response.choices[0].message
+            if msg.tool_calls:
+                messages.append({
+                    "role": "assistant",
+                    "content": _msg_text(msg.content) or None,
+                    "tool_calls": [
+                        {
+                            "id": tc.id,
+                            "type": "function",
+                            "function": {
+                                "name": tc.function.name,
+                                "arguments": tc.function.arguments,
+                            },
+                        }
+                        for tc in msg.tool_calls
+                    ],
+                })
+                for tc in msg.tool_calls:
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": tc.id,
+                        "content": execute_tool_call(user, tc),
+                    })
+                continue
+            return _msg_text(msg.content), None
+        return "I couldn't finish that request. Please try again. 🙀", None
+    except Exception as exc:
+        return None, exc
+
+
+def chat_reply(user: dict, user_message: str) -> str:
+    user_id = user["id"]
+
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    for row in db.get_recent_chat(user_id, HISTORY_LIMIT):
+        messages.append({"role": row["role"], "content": row["content"]})
+    messages.append({"role": "user", "content": user_message})
+
+    final_text = None
+    last_error = None
+    for provider, model in provider_model_chain():
+        key = f"{provider['name']}:{model}"
+        if is_exhausted(key):
+            continue
+        final_text, last_error = _chat_attempt(get_client(provider), model, messages, user)
+        if last_error is None:
+            break
+        if isinstance(last_error, EXHAUSTIVE_ERRORS):
+            mark_exhausted(key)
+        print(f"AI: {provider['name']}/{model} failed: {last_error}")
+
+    if final_text is None:
+        detail = f" ({last_error})" if last_error else ""
+        final_text = f"I couldn't reach the AI service right now{detail}. Please try again later. 🙀"
+
+    if not final_text or not final_text.strip():
+        final_text = "Hmm, I got no reply from the model. Try again? 🐾"
+
+    db.add_chat_message(user_id, "user", user_message)
+    db.add_chat_message(user_id, "assistant", final_text)
+    return final_text

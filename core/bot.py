@@ -2,7 +2,17 @@ from telegram import BotCommand
 from telegram.ext import Application, CommandHandler, MessageHandler, filters
 
 from core.config import TELEGRAM_BOT_TOKEN
-from core import handlers, todo, reminders, expenses
+from core.handlers import (
+    expense_cmd,
+    help_cmd,
+    remind_cmd,
+    reminders_cmd,
+    start,
+    todo_cmd,
+    tz_cmd,
+    unremind_cmd,
+)
+from core.handlers.basic import chat_message
 
 COMMANDS = [
     BotCommand("start", "Start the bot"),
@@ -36,15 +46,15 @@ async def error_handler(update, context):
 def build_application() -> Application:
     application = Application.builder().token(TELEGRAM_BOT_TOKEN).build()
 
-    application.add_handler(CommandHandler("start", handlers.start))
-    application.add_handler(CommandHandler("help", handlers.help_cmd))
-    application.add_handler(CommandHandler("tz", handlers.tz_cmd))
-    application.add_handler(CommandHandler("todo", todo.todo_cmd))
-    application.add_handler(CommandHandler("remind", reminders.remind_cmd))
-    application.add_handler(CommandHandler("reminders", reminders.reminders_cmd))
-    application.add_handler(CommandHandler("unremind", reminders.unremind_cmd))
-    application.add_handler(CommandHandler("expense", expenses.expense_cmd))
-    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handlers.chat_message))
+    application.add_handler(CommandHandler("start", start))
+    application.add_handler(CommandHandler("help", help_cmd))
+    application.add_handler(CommandHandler("tz", tz_cmd))
+    application.add_handler(CommandHandler("todo", todo_cmd))
+    application.add_handler(CommandHandler("remind", remind_cmd))
+    application.add_handler(CommandHandler("reminders", reminders_cmd))
+    application.add_handler(CommandHandler("unremind", unremind_cmd))
+    application.add_handler(CommandHandler("expense", expense_cmd))
+    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, chat_message))
 
     application.add_error_handler(error_handler)
 

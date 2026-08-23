@@ -1,6 +1,8 @@
-from datetime import datetime, timezone
-from supabase import create_client, Client
-from core.config import SUPABASE_URL, SUPABASE_KEY
+from datetime import UTC, datetime
+
+from supabase import Client, create_client
+
+from core.config import SUPABASE_KEY, SUPABASE_URL
 
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 
@@ -121,7 +123,7 @@ def add_reminder(user_id: int, message: str, remind_at: datetime, recurring: str
 
 
 def due_reminders() -> list[dict]:
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     return (
         supabase.table("reminders")
         .select("*, users(telegram_id)")

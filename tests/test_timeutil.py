@@ -1,8 +1,8 @@
-from datetime import datetime, timedelta, timezone as dt_timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from core.timezone import add_months, parse_utc, tz_from_string, user_tz_name
+from core.timeutil import add_months, parse_utc, tz_from_string, user_tz_name
 
 
 def test_add_months_basic():
@@ -30,7 +30,7 @@ def test_tz_from_string_offsets(name, offset_hours):
         # '+0545' has 4-digit hour group -> not matched by the offset regex
         assert tz is None or True
         return
-    now = datetime.now(dt_timezone.utc)
+    now = datetime.now(UTC)
     local = now.astimezone(tz)
     expected = (now + timedelta(hours=offset_hours)).replace(tzinfo=None)
     assert abs((local.replace(tzinfo=None) - expected).total_seconds()) < 60
@@ -39,7 +39,7 @@ def test_tz_from_string_offsets(name, offset_hours):
 def test_tz_from_string_iana():
     tz = tz_from_string("Asia/Singapore")
     assert tz is not None
-    local = datetime.now(dt_timezone.utc).astimezone(tz)
+    local = datetime.now(UTC).astimezone(tz)
     assert local.utcoffset() == timedelta(hours=8)
 
 
@@ -50,12 +50,12 @@ def test_tz_from_string_invalid():
 
 def test_parse_utc_naive_assumed_utc():
     dt = parse_utc("2026-08-16T09:30:00")
-    assert dt.tzinfo == dt_timezone.utc
+    assert dt.tzinfo == UTC
 
 
 def test_parse_utc_converts_to_utc():
     dt = parse_utc("2026-08-16T09:30:00+08:00")
-    assert dt == datetime(2026, 8, 16, 1, 30, tzinfo=dt_timezone.utc)
+    assert dt == datetime(2026, 8, 16, 1, 30, tzinfo=UTC)
 
 
 def test_user_tz_name_uppercases():

@@ -1,12 +1,8 @@
 import re
-from datetime import datetime, timedelta, timezone as dt_timezone
-
-from telegram import Update
-from telegram.ext import ContextTypes
+from datetime import UTC, datetime, timedelta
 
 from core import db
-from core.auth import current_user, restrict
-from core.timezone import add_months, parse_utc, user_tz, user_tz_name
+from core.timeutil import add_months, parse_utc
 
 REMIND_USAGE = (
     "Usage:\n"
@@ -20,7 +16,10 @@ REMIND_USAGE = (
 )
 
 _WEEKDAYS = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
-_WEEKDAYS_FULL = {"monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3, "friday": 4, "saturday": 5, "sunday": 6}
+_WEEKDAYS_FULL = {
+    "monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3,
+    "friday": 4, "saturday": 5, "sunday": 6,
+}
 _MONTHS = {
     "jan": 1, "january": 1, "feb": 2, "february": 2, "mar": 3, "march": 3,
     "apr": 4, "april": 4, "may": 5, "jun": 6, "june": 6, "jul": 7, "july": 7,
@@ -30,8 +29,10 @@ _MONTHS = {
 _DEFAULT_HH, _DEFAULT_MM = 7, 0
 
 
+# ---------- pure parsing ----------
+
 def parse_time(text: str) -> tuple[int, int] | None:
-    """Parse '20:00', '8:00', '8am', '8 pm', '0800' -> (hour, minute) or None."""
+    """Parse '20:00', '8:00', '8am', '8 pm' -> (hour, minute) or None."""
     text = (text or "").strip().lower()
     if not text:
         return None
@@ -105,8 +106,8 @@ def _build_one_time(year: int, month: int, day: int, hh: int, mm: int, tz) -> da
     try:
         naive = datetime(year, month, day, hh, mm)
     except ValueError:
-        raise ValueError("bad date")
-    return naive.replace(tzinfo=tz).astimezone(dt_timezone.utc)
+        raise ValueError("bad date") from None
+    return naive.replace(tzinfo=tz).astimezone(UTC)
 
 
 def _parse_one_time(when: str, now_local: datetime, tz) -> datetime | None:
@@ -177,7 +178,7 @@ def parse_reminder_when(when: str, message: str, tz) -> tuple[datetime, str | No
         run_local = now_local.replace(hour=hh, minute=mm, second=0, microsecond=0)
         if run_local <= now_local:
             run_local += timedelta(days=1)
-        return run_local.astimezone(dt_timezone.utc), "daily"
+        return run_local.astimezone(UTC), "daily"
 
     # Weekly: 'every <weekday>' / '<weekday>'
     low = body.lower().replace("every ", "", 1).replace("on ", "", 1).strip()
@@ -190,7 +191,7 @@ def parse_reminder_when(when: str, message: str, tz) -> tuple[datetime, str | No
             if tm is None or run_local <= now_local:
                 days_ahead = 7
         run_local = now_local.replace(hour=hh, minute=mm, second=0, microsecond=0) + timedelta(days=days_ahead)
-        return run_local.astimezone(dt_timezone.utc), "weekly"
+        return run_local.astimezone(UTC), "weekly"
 
     # Monthly: 'every month' / 'monthly'
     if low in ("month", "monthly"):
@@ -198,7 +199,7 @@ def parse_reminder_when(when: str, message: str, tz) -> tuple[datetime, str | No
         run_local = now_local.replace(hour=hh, minute=mm, second=0, microsecond=0)
         if run_local <= now_local:
             run_local = add_months(run_local, 1)
-        return run_local.astimezone(dt_timezone.utc), "monthly"
+        return run_local.astimezone(UTC), "monthly"
 
     # Every N days/weeks or 'every other day'
     match = re.match(r"^(?:every\s+)?(?:other|(\d+))\s*(day|days|week|weeks)$", low)
@@ -208,81 +209,104 @@ def parse_reminder_when(when: str, message: str, tz) -> tuple[datetime, str | No
             n *= 7
         hh, mm = tm or (_DEFAULT_HH, _DEFAULT_MM)
         run_local = now_local.replace(hour=hh, minute=mm, second=0, microsecond=0) + timedelta(days=n)
-        return run_local.astimezone(dt_timezone.utc), f"every_{n}"
+        return run_local.astimezone(UTC), f"every_{n}"
 
     raise ValueError(f"Unrecognized reminder time: {when!r}")
 
 
-@restrict
-async def remind_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user = await current_user(update)
-    args = context.args
-    if not args:
-        await update.message.reply_text(REMIND_USAGE)
-        return
-
-    tz = user_tz(user)
-    tz_name = user_tz_name(user)
-    now_local = datetime.now(tz)
-
-    when = None
-    when_len = 0
-    for i in range(1, min(len(args), 5) + 1):
-        candidate = " ".join(args[:i])
-        try:
-            parse_reminder_when(candidate, "x", tz)
-        except ValueError:
-            continue
-        if i > when_len:
-            when = candidate
-            when_len = i
-    if when is None:
-        await update.message.reply_text(f"Couldn't parse that. {REMIND_USAGE}")
-        return
-
-    message = " ".join(args[when_len:]).strip()
-    if not message:
-        await update.message.reply_text(f"Couldn't parse that. {REMIND_USAGE}")
-        return
-
-    try:
-        run_utc, recurring = parse_reminder_when(when, message, tz)
-    except ValueError:
-        await update.message.reply_text(f"Couldn't parse that. {REMIND_USAGE}")
-        return
-
-    if recurring is None and run_utc.astimezone(tz) <= now_local:
-        await update.message.reply_text("That time is in the past. ⏳")
-        return
-
-    db.add_reminder(user["id"], message, run_utc, recurring=recurring)
-    await update.message.reply_text(reminder_set_text(run_utc, recurring, tz, tz_name, message))
+def next_occurrence(remind_at: datetime, recurring: str | None) -> datetime | None:
+    """Next fire time after `remind_at` for a recurring reminder."""
+    if recurring == "daily":
+        return remind_at + timedelta(days=1)
+    if recurring == "weekly":
+        return remind_at + timedelta(days=7)
+    if recurring == "monthly":
+        return add_months(remind_at, 1)
+    if recurring and recurring.startswith("every_"):
+        n = int(recurring.split("_", 1)[1])
+        return remind_at + timedelta(days=n)
+    return None
 
 
-@restrict
-async def reminders_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user = await current_user(update)
-    tz = user_tz(user)
-    tz_name = user_tz_name(user)
-    items = db.list_reminders(user["id"])
-    if not items:
-        await update.message.reply_text("No upcoming reminders.")
-        return
+# ---------- operations (shared by /commands and AI tools) ----------
 
-    lines = []
+class PastTimeError(ValueError):
+    """A one-time reminder was scheduled in the past."""
+
+
+def upcoming(user_id: int) -> list[dict]:
+    return db.list_reminders(user_id)
+
+
+def set_from_spec(
+    user_id: int, when: str, message: str, tz, allow_past: bool = True
+) -> tuple[datetime, str | None]:
+    """Validate + parse + persist a new reminder. Raises ValueError on bad input.
+
+    One-time reminders in the past are rejected unless allow_past is True."""
+    if not when.strip() or not message.strip():
+        raise ValueError("both the time and the message are required")
+    run_utc, recurring = parse_reminder_when(when, message, tz)
+    if not allow_past and recurring is None and run_utc <= datetime.now(UTC):
+        raise PastTimeError("that time is in the past")
+    db.add_reminder(user_id, message, run_utc, recurring=recurring)
+    return run_utc, recurring
+
+
+def update_from_spec(
+    user_id: int, reminder_id: int, when: str, message: str, tz
+) -> bool:
+    """Change an existing reminder's time and/or message. Raises ValueError on bad input."""
+    if not when and not message:
+        raise ValueError("provide a new time and/or message")
+    new_at = recurring = None
+    if when:
+        new_at, recurring = parse_reminder_when(when, message, tz)
+    return db.update_reminder(
+        user_id,
+        reminder_id,
+        remind_at=new_at,
+        message=message or None,
+        recurring=recurring,
+    )
+
+
+def cancel(user_id: int, reminder_id: int) -> bool:
+    return db.delete_reminder(user_id, reminder_id)
+
+
+def delete_all(user_id: int) -> int:
+    return db.delete_all_reminders(user_id)
+
+
+def query(
+    user_id: int,
+    tz,
+    time_spec: str = "",
+    date_spec: str = "",
+    keyword: str = "",
+) -> list[dict] | None:
+    """Filter upcoming reminders by local time/date/keyword. None means 'no filters given'."""
+    items = upcoming(user_id)
+    time_spec = (time_spec or "").strip()
+    date_spec = (date_spec or "").strip()
+    keyword = (keyword or "").strip().lower()
+    if not (time_spec or date_spec or keyword):
+        return None
+    matches = []
     for r in items:
         local = parse_utc(r["remind_at"]).astimezone(tz)
-        suffix = recurring_label(r["recurring"])
-        lines.append(f"#{r['id']} — {local:%Y-%m-%d %I:%M %p} {tz_name} — {r['message']}{suffix}")
-    await update.message.reply_text("*Upcoming reminders:*\n" + "\n".join(lines), parse_mode="Markdown")
-
-
-@restrict
-async def unremind_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user = await current_user(update)
-    args = context.args
-    if not args or not args[0].isdigit():
-        await update.message.reply_text("Usage: /unremind <id>")
-        return
-    ok = db.delete_reminder(user["id"], int(args[0]))
-    await update.message.reply_text("Cancelled ❌" if ok else "Couldn't find that reminder.")
+        hit = True
+        if time_spec:
+            parsed = parse_time(time_spec)
+            if parsed is None or local.hour != parsed[0] or local.minute != parsed[1]:
+                hit = False
+        if date_spec and hit:
+            if local.date().isoformat() != date_spec:
+                hit = False
+        if keyword and hit:
+            if keyword not in r["message"].lower():
+                hit = False
+        if hit:
+            matches.append(r)
+    return matches

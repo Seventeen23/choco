@@ -1,24 +1,12 @@
-from datetime import datetime, timedelta
+from datetime import datetime
+
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from telegram.ext import Application
 
 from core import db
 from core.morning import morning_routine
-from core.timezone import add_months
-
-
-def next_occurrence(remind_at: datetime, recurring: str | None) -> datetime | None:
-    if recurring == "daily":
-        return remind_at + timedelta(days=1)
-    if recurring == "weekly":
-        return remind_at + timedelta(days=7)
-    if recurring == "monthly":
-        return add_months(remind_at, 1)
-    if recurring and recurring.startswith("every_"):
-        n = int(recurring.split("_", 1)[1])
-        return remind_at + timedelta(days=n)
-    return None
+from core.services.reminders import next_occurrence
 
 
 def start_scheduler(application: Application) -> AsyncIOScheduler:

@@ -1,14 +1,15 @@
-from datetime import datetime, timedelta, timezone as dt_timezone
+from datetime import UTC, datetime, timedelta
+from datetime import timezone as dt_timezone
 
 import pytest
 
-from core.reminders import (
+from core.services.reminders import (
     parse_reminder_when,
     parse_time,
     recurring_label,
     reminder_set_text,
 )
-from core.timezone import parse_utc
+from core.timeutil import parse_utc
 
 TZ = dt_timezone(timedelta(hours=8))  # fixed offset: local == UTC+8
 
@@ -161,7 +162,7 @@ def test_recurring_label():
 
 
 def test_reminder_set_text_variants():
-    utc_dt = datetime(2026, 8, 16, 2, 0, tzinfo=dt_timezone.utc)  # 10:00 UTC+8
+    utc_dt = datetime(2026, 8, 16, 2, 0, tzinfo=UTC)  # 10:00 UTC+8
     assert "(daily)" not in reminder_set_text(utc_dt, "daily", TZ, "UTC+8", "feed cat")
     assert "Daily" in reminder_set_text(utc_dt, "daily", TZ, "UTC+8", "feed cat")
     assert "Weekly" in reminder_set_text(utc_dt, "weekly", TZ, "UTC+8", "x")

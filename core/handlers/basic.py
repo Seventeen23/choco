@@ -3,9 +3,9 @@ from datetime import datetime
 from telegram import Update
 from telegram.ext import ContextTypes
 
-from core import db, ai
+from core import ai, db
 from core.auth import current_user, restrict
-from core.timezone import tz_from_string, user_tz, user_tz_name
+from core.timeutil import tz_from_string, user_tz, user_tz_name
 
 HELP_TEXT = (
     "*Choco Bot*\n\n"
@@ -20,7 +20,8 @@ HELP_TEXT = (
     "/todo clear — delete all your tasks\n\n"
     "*Reminders*\n"
     "/remind HH:MM <message> — daily reminder\n"
-    "/remind [YYYY-]MM-DD [HH:MM] <message> — one-time reminder (year defaults to current; date also accepts 'aug 16', '8/16')\n"
+    "/remind [YYYY-]MM-DD [HH:MM] <message> — one-time reminder (year defaults to current; "
+    "date also accepts 'aug 16', '8/16')\n"
     "/remind every friday [HH:MM] <message> — weekly reminder\n"
     "/remind every month [HH:MM] <message> — monthly reminder\n"
     "/remind every N days [HH:MM] <message> — every N days\n"
