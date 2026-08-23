@@ -8,26 +8,31 @@ Where Choco is headed. The refactor (Aug 2026) gave us a service layer
 
 - [ ] **Undo intent tool** (`undo_last_action`) — reverses the most recent
   todo/reminder/expense regardless of type, so "actually, undo that" just works.
-- [ ] **Proactive evening check-in** — cron job at a user-configured evening hour:
+- [x] **Proactive evening check-in** — cron job at a user-configured evening hour:
   open tasks + tomorrow's reminders, inline buttons to reschedule/complete.
-  Mirrors `morning.py`; reuses the scheduler.
-- [ ] **Long-term memory** — `memories` table (`user_id`, `content`, `created_at`),
+  Mirrors `morning.py`; reuses the scheduler. *(Shipped Aug 2026: noon + evening
+  sweeps in `core/checkins.py`, per-user stamp columns prevent double sends.)*
+- [x] **Long-term memory** — `memories` table (`user_id`, `content`, `created_at`),
   tools `remember_fact` / `recall_facts`; inject top facts into SYSTEM_PROMPT so
-  preferences ("I'm vegetarian") persist across chats.
-- [ ] **Weekly digest** — Sunday cron: spending by category (via
-  `services/expenses.aggregate`), tasks completed, reminders kept.
+  preferences ("I'm vegetarian") persist across chats. *(Shipped, incl.
+  `forget_fact`.)*
+- [x] **Weekly digest** — Sunday cron: spending by category (via
+  `services/expenses.aggregate`), tasks completed (via `todos.completed_at`),
+  reminders kept. *(Shipped.)*
 
 ## Tier 2 — genuinely agentic
 
-- [ ] **Multi-step planning** — prompt nudge to plan-then-execute; raise
+- [x] **Multi-step planning** — prompt nudge to plan-then-execute; raise
   `MAX_TOOL_ROUNDS` for complex turns ("plan my trip" → todos + reminders +
-  budget in one turn).
-- [ ] **Web answers tool** — `web_search` / `fetch_url` tools so chat isn't
-  limited to personal data (free-tier friendly providers).
-- [ ] **Interactive reminders** — on fire, send [Done] [Snooze 10m] [Tomorrow]
+  budget in one turn). *(Done; default now 8.)*
+- [x] **Web answers tool** — `web_search` / `fetch_url` tools so chat isn't
+  limited to personal data. *(Shipped via the keyless Jina reader proxy with an
+  SSRF guard; tool execution runs off the event loop.)*
+- [x] **Interactive reminders** — on fire, send [Done] [Snooze 10m] [Tomorrow]
   inline keyboard; callback handlers call `services/reminders.py`.
-- [ ] **Voice notes** — transcribe incoming voice via Groq Whisper, feed text to
-  `chat_reply`.
+  *(Shipped in `core/callbacks.py`, ownership-checked.)*
+- [x] **Voice notes** — transcribe incoming voice via Groq Whisper, feed text to
+  `chat_reply`. *(Shipped.)*
 
 ## Tier 3 — infrastructure
 
@@ -50,27 +55,42 @@ Where Choco is headed. The refactor (Aug 2026) gave us a service layer
   recipe for Android. Native companion deferred until validated; iOS
   Screen Time needs the Family Controls entitlement (hard).
 
-## Mobile direction
+## Mini App — shipped Aug 2026
 
-Decision: **Telegram-first with Mini Apps**, not a native app.
+The Telegram-first bet is live:
 
-Sequencing ladder:
+- `/app` on the FastAPI server serves a single-page UI (vanilla JS,
+  `webapp/index.html`) themed by Telegram's `themeParams`, with haptic
+  feedback. Tabs: **Todos** (add / complete / delete), **Reminders**
+  (list / cancel), **Spent** (today / week / month totals + category bars).
+- Auth: Telegram `initData` HMAC-verified per spec, exchanged for a signed
+  7-day session token (`core/webapp_auth.py`); every API route is scoped to
+  that telegram_id. No passwords, no third-party auth.
+- The "Open Choco" chat menu button appears when `TELEGRAM_WEBAPP_URL` is set.
+- Because it's plain web, the same page can later be wrapped with Capacitor or
+  a TWA for app stores without a rewrite.
 
-0. Tier-1 agentic features first — memory, evening check-in, weekly digest.
-   Retention before client work.
-1. Keep the bot as the agent/backend — it already owns auth (telegram_id),
-   scheduling, and data access.
-2. Build a Telegram Mini App (web UI inside Telegram) for things chat is bad
-   at: expense dashboards, calendar views, settings. Build it as a standard
-   PWA served by FastAPI at `/app` so it can later be wrapped with
-   Capacitor/TWA if native ever happens.
-3. Gmail / Google Calendar integrations live in the backend either way — OAuth
-   happens once through an inline-button web flow, then the bot acts on the
-   user's behalf. No app store required.
-4. Native companion app only for what genuinely needs OS access (screen-time
-   ingest → `/ingest/screen-time`), Android-first via UsageStatsManager;
-   Tasker recipe as the zero-code stopgap.
-5. Revisit full native only with validated demand from non-Telegram users.
+Mini App backlog (next candidates):
+
+- [ ] Expense logging from the Spent tab (quick-add chips for common categories).
+- [ ] Calendar view of upcoming reminders; reschedule via drag/tap.
+- [ ] Settings tab (timezone, check-in hours, nudge toggles) instead of /tz flags.
+
+## Native companion capabilities
+
+Only what genuinely needs OS access; everything else stays in the bot/backend.
+
+- [ ] **Screen-time ingest** — Android first: Tasker/MacroDroid recipe POSTing
+  daily usage to `POST /ingest/screen-time` (secret-guarded, keyed by
+  telegram_id); native UsageStatsManager wrapper only if the recipe proves
+  demand. Feeds `screen_logs` → evening check-in + weekly digest.
+- [ ] **Home-screen widget** — read-only "today": open todos count, next
+  reminder, spend total. Android Glance / iOS WidgetKit hitting the same API;
+  needs an installed app, so it rides along with any future Capacitor wrap.
+- [ ] **Share-sheet capture** — share links/screenshots straight to Choco
+  ("save this", "remind me about this") instead of copy-pasting into chat.
+- [ ] **Push notifications** are already solved by Telegram itself — do not
+  rebuild.
 
 Landmines to remember:
 
