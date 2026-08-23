@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Choco</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: #17212b;
+    --bg2: #1f2c38;
+    --card: #243241;
+    --text: #e8eef4;
+    --muted: #7d8e9d;
+    --accent: #f5b26b;
+    --danger: #e0705f;
+    --done: #6fbf8b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex; flex-direction: column;
+  }
+  header {
+    padding: 14px 16px 10px;
+    display: flex; align-items: baseline; gap: 8px;
+  }
+  header h1 { font-size: 22px; letter-spacing: .3px; }
+  header span { color: var(--muted); font-size: 13px; }
+  nav {
+    display: flex; gap: 6px; padding: 0 12px 10px;
+  }
+  nav button {
+    flex: 1; border: none; border-radius: 12px; padding: 9px 0;
+    background: transparent; color: var(--muted); font-size: 14px; font-weight: 600;
+  }
+  nav button.active { background: var(--card); color: var(--accent); }
+  main { flex: 1; overflow-y: auto; padding: 0 12px 90px; }
+  .card {
+    background: var(--card);
+    border-radius: 14px;
+    padding: 12px 14px;
+    margin-bottom: 8px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .row-text { flex: 1; min-width: 0; }
+  .row-title { font-size: 15px; overflow-wrap: anywhere; }
+  .row-sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .badge {
+    font-size: 11px; color: var(--accent); border: 1px solid var(--accent);
+    border-radius: 8px; padding: 1px 6px; margin-left: 6px;
+  }
+  button.icon {
+    background: none; border: none; color: var(--muted); font-size: 17px; padding: 6px;
+  }
+  button.icon.delete:active { color: var(--danger); }
+  .check {
+    width: 22px; height: 22px; border-radius: 50%;
+    border: 2px solid var(--muted); flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    color: transparent; font-size: 13px;
+  }
+  .check.done { border-color: var(--done); background: var(--done); color: var(--bg); }
+  .composer {
+    position: fixed; left: 0; right: 0; bottom: 0;
+    display: flex; gap: 8px; padding: 10px 12px calc(12px + env(safe-area-inset-bottom));
+    background: linear-gradient(transparent, var(--bg) 30%);
+  }
+  .composer input {
+    flex: 1; background: var(--card); color: var(--text);
+    border: none; border-radius: 14px; padding: 12px 14px; font-size: 15px; outline: none;
+  }
+  .composer button {
+    background: var(--accent); color: #21201c; border: none; border-radius: 14px;
+    padding: 0 18px; font-size: 15px; font-weight: 700;
+  }
+  .empty { text-align: center; color: var(--muted); padding: 48px 20px; line-height: 1.6; }
+  .empty .cat { font-size: 42px; display: block; margin-bottom: 8px; }
+  /* spent tab */
+  .total-card { background: var(--card); border-radius: 14px; padding: 18px 16px; margin-bottom: 10px; }
+  .total-card .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 1px; }
+  .total-card .amount { font-size: 32px; font-weight: 700; margin-top: 4px; color: var(--accent); }
+  .chips { display: flex; gap: 6px; margin-bottom: 12px; }
+  .chips button {
+    flex: 1; border: none; border-radius: 10px; padding: 7px 0; font-size: 13px;
+    background: var(--card); color: var(--muted);
+  }
+  .chips button.active { color: var(--bg); background: var(--accent); font-weight: 700; }
+  .bar-wrap { flex: 1; }
+  .bar-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; }
+  .bar { height: 8px; border-radius: 4px; background: var(--accent); opacity: .85; min-width: 3px; }
+  .bar-track { height: 8px; border-radius: 4px; background: var(--bg2); flex: 1; overflow: hidden; }
+  #status { text-align: center; color: var(--muted); padding: 60px 20px; line-height: 1.6; }
+</style>
+</head>
+<body>
+<header><h1>🐾 Choco</h1><span id="greeting"></span></header>
+<nav>
+  <button data-tab="todos" class="active">Todos</button>
+  <button data-tab="reminders">Reminders</button>
+  <button data-tab="spent">Spent</button>
+</nav>
+<main id="main"><div id="status">Waking up… 🐈</div></main>
+
+<div class="composer" id="composer" style="display:none">
+  <input id="new-todo" placeholder="New task…" maxlength="200">
+  <button id="add">Add</button>
+</div>
+
+<script>
+const tg = window.Telegram?.WebApp;
+const $ = (s) => document.querySelector(s);
+const main = $("#main");
+let token = localStorage.getItem("choco_token") || "";
+let tab = "todos";
+let spentPeriod = "week";
+
+if (tg) {
+  tg.ready();
+  tg.expand();
+  const p = tg.themeParams || {};
+  const r = document.documentElement.style;
+  if (p.bg_color) { r.setProperty("--bg", p.bg_color); r.setProperty("--bg2", p.secondary_bg_color || p.bg_color); r.setProperty("--card", p.secondary_bg_color || p.bg_color); }
+  if (p.text_color) r.setProperty("--text", p.text_color);
+  if (p.hint_color) r.setProperty("--muted", p.hint_color);
+  if (p.button_color) r.setProperty("--accent", p.button_color);
+  if (p.button_text_color) $("#add").style.color = p.button_text_color;
+}
+
+function haptic(kind = "light") {
+  try { kind === "ok" ? tg.HapticFeedback.notificationOccurred("success") : tg.HapticFeedback.impactOccurred(kind); } catch {}
+}
+async function api(path, opts = {}) {
+  const res = await fetch(`/app/api${path}`, {
+    ...opts,
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.status);
+  return res.json();
+}
+
+async function authenticate() {
+  if (!tg?.initData) {
+    $("#status").textContent = "Open me from the bot's menu button 🐾";
+    return false;
+  }
+  const data = await api("/session", { method: "POST", body: { init_data: tg.initData } });
+  token = data.token;
+  localStorage.setItem("choco_token", token);
+  $("#greeting").textContent = data.name ? `hi ${data.name}` : "";
+  return true;
+}
+
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function empty(text, cat) { return `<div class="empty"><span class="cat">${cat}</span>${text}</div>`; }
+
+async function render() {
+  $("#composer").style.display = tab === "todos" ? "flex" : "none";
+  try {
+    if (tab === "todos") await renderTodos();
+    else if (tab === "reminders") await renderReminders();
+    else await renderSpent();
+  } catch (e) {
+    if (String(e.message).includes("401")) { localStorage.removeItem("choco_token"); location.reload(); return; }
+    main.innerHTML = `<div id="status">Hmm, that didn't work: ${esc(String(e.message))}</div>`;
+  }
+}
+
+async function renderTodos() {
+  const { items } = await api("/todos");
+  if (!items.length) { main.innerHTML = empty("All clear! Nothing on your plate.<br>Want to add something?", "😼"); return; }
+  main.innerHTML = items.map(t => `
+    <div class="card" data-id="${t.id}">
+      <div class="check" role="checkbox">✓</div>
+      <div class="row-text"><div class="row-title">${esc(t.title)}</div></div>
+      <button class="icon delete" aria-label="delete">🗑</button>
+    </div>`).join("");
+  main.querySelectorAll(".card").forEach(card => {
+    card.querySelector(".check").onclick = async () => {
+      haptic("ok");
+      await api(`/todos/${card.dataset.id}`, { method: "PATCH", body: { is_done: true } });
+      card.querySelector(".check").classList.add("done");
+      setTimeout(render, 350);
+    };
+    card.querySelector(".icon").onclick = async () => {
+      haptic("rigid");
+      await api(`/todos/${card.dataset.id}`, { method: "DELETE" });
+      render();
+    };
+  });
+}
+
+$("#add").onclick = addTodo;
+$("#new-todo").addEventListener("keydown", e => e.key === "Enter" && addTodo());
+async function addTodo() {
+  const input = $("#new-todo");
+  const title = input.value.trim();
+  if (!title) return;
+  haptic();
+  await api("/todos", { method: "POST", body: { title } });
+  input.value = "";
+  render();
+}
+
+async function renderReminders() {
+  const { items } = await api("/reminders");
+  if (!items.length) { main.innerHTML = empty("No reminders coming up.<br>Ask me in chat to set one!", "⏰"); return; }
+  main.innerHTML = items.map(r => `
+    <div class="card" data-id="${r.id}">
+      <div class="row-text">
+        <div class="row-title">${esc(r.message)}${r.recurring ? '<span class="badge">' + esc(r.recurring) + "</span>" : ""}</div>
+        <div class="row-sub">${esc(r.when)}</div>
+      </div>
+      <button class="icon delete" aria-label="cancel">🗑</button>
+    </div>`).join("");
+  main.querySelectorAll(".icon").forEach(btn =>
+    btn.onclick = async () => { haptic("rigid"); await api(`/reminders/${btn.parentElement.dataset.id}`, { method: "DELETE" }); render(); }
+  );
+}
+
+async function renderSpent() {
+  main.innerHTML = `
+    <div class="chips">
+      ${["today", "week", "month"].map(p => `<button data-p="${p}" class="${p === spentPeriod ? "active" : ""}">${p[0].toUpperCase() + p.slice(1)}</button>`).join("")}
+    </div>
+    <div id="spent-body">${empty("Counting coins…", "🪙")}</div>`;
+  main.querySelectorAll(".chips button").forEach(b =>
+    b.onclick = () => { spentPeriod = b.dataset.p; haptic(); renderSpent(); }
+  );
+  const data = await api(`/expenses?period=${spentPeriod}`);
+  const max = Math.max(...data.categories.map(c => c.amount), 1);
+  $("#spent-body").innerHTML = `
+    <div class="total-card">
+      <div class="label">Spent this ${spentPeriod}</div>
+      <div class="amount">${data.total.toFixed(2)}</div>
+    </div>
+    ${data.categories.length ? data.categories.map(c => `
+      <div class="bar-row">
+        <span style="width:86px;color:var(--muted)">${esc(c.category)}</span>
+        <div class="bar-track"><div class="bar" style="width:${(c.amount / max * 100).toFixed(1)}%"></div></div>
+        <span>${c.amount.toFixed(2)}</span>
+      </div>`).join("")
+    : empty(`Nothing spent this ${spentPeriod}. Nice!`, "🫧")}`;
+}
+
+document.querySelectorAll("nav button").forEach(btn =>
+  btn.onclick = () => {
+    document.querySelectorAll("nav button").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    tab = btn.dataset.tab;
+    haptic();
+    render();
+  }
+);
+
+(async () => {
+  try {
+    if (!(await authenticate())) return;
+    render();
+  } catch (e) {
+    $("#status").textContent = "Couldn't reach Choco. Try again in a moment 🐾";
+  }
+})();
+</script>
+</body>
+</html>

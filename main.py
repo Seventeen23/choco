@@ -4,11 +4,17 @@ from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
-from telegram import Update
+from telegram import MenuButtonWebApp, Update, WebAppInfo
 
 from core.bot import build_application, set_commands
-from core.config import KEEPALIVE_INTERVAL, TELEGRAM_WEBHOOK_SECRET, TELEGRAM_WEBHOOK_URL
+from core.config import (
+    KEEPALIVE_INTERVAL,
+    TELEGRAM_WEBAPP_URL,
+    TELEGRAM_WEBHOOK_SECRET,
+    TELEGRAM_WEBHOOK_URL,
+)
 from core.scheduler import start_scheduler
+from core.webapp import register_webapp
 
 logging.basicConfig(
     level=logging.INFO,
@@ -39,6 +45,12 @@ async def lifespan(app: FastAPI):
             url=f"{TELEGRAM_WEBHOOK_URL}/webhook",
             secret_token=TELEGRAM_WEBHOOK_SECRET,
         )
+        if TELEGRAM_WEBAPP_URL:
+            await application.bot.set_chat_menu_button(
+                menu_button=MenuButtonWebApp(
+                    text="Open Choco", web_app=WebAppInfo(url=TELEGRAM_WEBAPP_URL)
+                )
+            )
 
     scheduler = start_scheduler(application)
 
@@ -54,6 +66,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+register_webapp(app)
 
 
 @app.get("/")
