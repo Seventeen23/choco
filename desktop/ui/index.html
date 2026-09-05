@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Choco Pet</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="pet">
+    <div id="strip" data-tauri-drag-region>
+      <span class="dot" id="status-dot"></span>
+      <span id="strip-label">Choco</span>
+      <span id="mood-chip"></span>
+      <button id="quit-btn" title="Quit Choco Pet">✕</button>
+    </div>
+    <canvas id="stage" width="240" height="256"></canvas>
+    <div id="bubble" class="hidden"></div>
+    <div id="drag-help" class="hidden">drag the bar to move me</div>
+  </div>
+
+  <script src="pet.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

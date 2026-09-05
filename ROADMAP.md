@@ -109,3 +109,41 @@ Landmines to remember:
   then. Calendar scopes are lighter.
 - iOS screen-time features require the Family Controls entitlement and are
   likely to be rejected for a solo project — treat as last-resort.
+
+## Desktop virtual pet overlay
+
+Tamagotchi-style always-on-top desktop pet that syncs with Choco's bot state
+and has its own independent personality. Tauri app (Rust + webview) — tiny
+binary, cross-platform.
+
+### Phase 1 — Shell & sprite
+
+- [ ] Tauri project scaffold: transparent borderless always-on-top window,
+  system tray icon with quick actions (toggle visibility, open chat).
+- [ ] Cat sprite sheet with idle animations: sitting, sleeping, blinking, tail
+  wag. Click reactions: pet, poke.
+- [ ] Draggable window, remembers position across restarts.
+
+### Phase 2 — Bot state sync
+
+- [ ] New FastAPI endpoint `GET /app/api/pet-state` — aggregated user state:
+  open todos count, next reminder, today's spend, last check-in time.
+- [ ] WebSocket or short-poll feed from backend to desktop client.
+- [ ] Pet mood derived from state: happy (caught up), sleepy (late night),
+  hungry-beggar (high spending), alert (upcoming reminder).
+- [ ] Hover tooltip: "3 todos left · next reminder at 2pm · $12 today".
+
+### Phase 3 — Independent pet behaviors
+
+- [ ] Needs curve: boredom + "treats" earned by completing tasks or chatting.
+- [ ] Idle random behaviors: chase cursor, bat at window edge, groom, yawn.
+- [ ] Mood decays without interaction; todos/chat refill it.
+- [ ] Speech bubbles with random fun facts or cat tips.
+
+### Phase 4 — Desktop integration
+
+- [ ] Global hotkey to summon/dismiss pet.
+- [ ] Drag-and-drop text onto pet → sends to Choco chat.
+- [ ] Pet reacts to fired reminders (waves sign, meows).
+- [ ] Platform specifics: macOS `floating`, Windows `TopMost`, Linux
+  `skip-taskbar`.

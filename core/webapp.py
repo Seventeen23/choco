@@ -4,6 +4,7 @@ All /app/api routes require a signed session token (Bearer header) issued in
 exchange for valid Telegram initData, and are scoped to that user's data.
 """
 import logging
+import secrets
 from pathlib import Path
 
 from fastapi import FastAPI, Header, HTTPException
@@ -11,7 +12,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from core import db
+from core.config import PET_API_SECRET
 from core.services import expenses as expense_svc
+from core.services import pet as pet_svc
 from core.services import reminders as reminder_svc
 from core.services import todos as todo_svc
 from core.timeutil import parse_utc, user_tz
@@ -32,6 +35,11 @@ class TodoCreate(BaseModel):
 
 class TodoPatch(BaseModel):
     is_done: bool
+
+
+class PetTokenRequest(BaseModel):
+    secret: str
+    telegram_id: int
 
 
 def _user(authorization: str | None) -> dict:
@@ -120,5 +128,22 @@ def register_webapp(app: FastAPI) -> None:
             "total": round(total, 2),
             "categories": [{"category": c, "amount": round(a, 2)} for c, a in cats],
         }
+
+    # ---------- desktop pet ----------
+
+    @app.post("/app/api/pet-token")
+    async def pet_token(body: PetTokenRequest):
+        """Exchange the desktop pet's shared secret for a short-lived session
+        token scoped to the given telegram_id. Disabled unless PET_API_SECRET
+        is set."""
+        if not PET_API_SECRET or not secrets.compare_digest(body.secret, PET_API_SECRET):
+            raise HTTPException(status_code=401, detail="Bad secret")
+        db.get_or_create_user(body.telegram_id, None)
+        return {"token": issue_session(body.telegram_id)}
+
+    @app.get("/app/api/pet-state")
+    async def pet_state(authorization: str | None = Header(None)):
+        user = _user(authorization)
+        return pet_svc.build_state(user)
 
     app.mount("/app", StaticFiles(directory=_WEBAPP_DIR, html=True), name="webapp")

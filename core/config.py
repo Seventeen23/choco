@@ -10,6 +10,10 @@ TELEGRAM_WEBHOOK_SECRET = os.getenv("TELEGRAM_WEBHOOK_SECRET", "change-me")
 # Public https URL of this deployment; enables the Mini App menu button.
 TELEGRAM_WEBAPP_URL = os.getenv("TELEGRAM_WEBAPP_URL", "").rstrip("/")
 
+# Shared secret for the desktop pet's token exchange (POST /app/api/pet-token).
+# Empty disables the endpoint.
+PET_API_SECRET = os.getenv("PET_API_SECRET", "")
+
 OPENROUTER_API_KEY = os.environ["OPENROUTER_API_KEY"]
 OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "openrouter/free")
 OPENROUTER_APP_NAME = os.getenv("OPENROUTER_APP_NAME", "choco-bot")

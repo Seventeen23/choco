@@ -1,0 +1,7 @@
+{
+  "apiUrl": "http://localhost:8000",
+  "apiSecret": "",
+  "telegramId": null,
+  "pollMs": 30000,
+  "chatUrl": "https://t.me/"
+}

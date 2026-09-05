@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 from telegram import MenuButtonWebApp, Update, WebAppInfo
 
 from core.bot import build_application, set_commands
@@ -66,6 +67,17 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+
+# The desktop pet (and Mini App) call the API from a webview origin; every
+# route below is Bearer-token authenticated per user, so a permissive CORS
+# policy only exposes endpoints that already require a session token.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 register_webapp(app)
 
 
